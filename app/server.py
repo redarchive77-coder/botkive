@@ -64,6 +64,7 @@ API (JSON):
   GET    /api/stats                      홈 숫자: 봇 수·상태별, 지금 버전 로어북 토큰·항목, 채팅 로그 토큰, 지금 버전 에셋 수 (토큰은 어림값)
   GET    /api/auth   PUT /api/auth {mode, current, password}   POST /api/auth/login {password}   POST /api/auth/logout
   PUT    /api/marks                      {chat_id, idx, on, memo, image, drop_image} 장면 표시
+  GET    /api/proton-pw   PUT /api/proton-pw {pw}   (X-BS) 프로톤 기본 암호 — 암호 걸린 링크에 따로 안 넣으면 이걸로 열어 봄 (빈 글이면 지움)
   GET    /api/updates                    업데이트 알림 {on, realm_at, proton_at, running, msg, sources: [확인할 곳]} (설정에서 켜야 돎)
   PUT    /api/updates {on}               켜기·끄기 (켜면 바로 한 번 확인)   POST /api/updates/run  랠름 지금 확인
   POST   /api/updates/observe {id, root: folder|file, files: [[경로, 크기]] | err}   브라우저가 본 프로톤 폴더 목록
@@ -2718,6 +2719,7 @@ def state():
         "upd_on": upd_on(),
         "upd": db.q("SELECT COUNT(DISTINCT bot_id) AS n FROM upd_src WHERE changed=1")[0]["n"] if upd_on() else 0,
         "colors": sorted(COLORS),
+        "proton_pw": bool(setting("proton_pw")),
     }
 
 
@@ -3155,6 +3157,10 @@ class Handler(BaseHTTPRequestHandler):
                 return self.send(200, lib_stats())
             if p == ["updates"]:
                 return self.send(200, upd_info())
+            if p == ["proton-pw"]:
+                if not self.write_ok():  # 암호라 앱에서 부른 것만
+                    return
+                return self.send(200, {"pw": setting("proton_pw")})
             if p == ["state"]:
                 return self.send(200, state())
             if p == ["bots"]:
@@ -3528,6 +3534,9 @@ class Handler(BaseHTTPRequestHandler):
             p = parts[1:] if parts[:1] == ["api"] else None
             if p == ["upload"]:
                 return self.put_upload(params)
+            if p == ["proton-pw"]:
+                set_setting("proton_pw", str(self.body().get("pw") or "")[:200])
+                return self.send(200, {"ok": True, "state": state()})
             if p == ["updates"]:
                 on = bool(self.body().get("on"))
                 set_setting("upd_on", "1" if on else "0")

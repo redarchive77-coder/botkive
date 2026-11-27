@@ -1131,9 +1131,10 @@ function settingsDialog() {
       ${row('ptypes', 'user', '페르소나 분류', '페르소나 위 칸', `${(st.ptypes || []).length}개`)}
       <p class="legend">자료</p>
       ${row('export', 'dl', '내보내기 · 들이기', '서재를 압축 파일 하나로 받기 · 받아 둔 파일 다시 들이기', '')}
+      ${row('ppw', 'lock', '프로톤 기본 암호', '암호 걸린 프로톤 링크에 따로 안 넣으면 이걸로 열어요', st.proton_pw ? '넣어 둠' : '없음')}
       ${row('lock', 'lock', '잠금', '비밀번호를 언제 물을지', LOCK[(S.auth || {}).mode] || LOCK.off)}
     </div></div>`, 'narrow');
-  const open = {theme: themeDialog, lock: lockDialog, export: exportDialog, upd: updDialog,
+  const open = {theme: themeDialog, lock: lockDialog, export: exportDialog, upd: updDialog, ppw: protonPwDialog,
     statuses: () => labelDialog('statuses', route), itypes: () => labelDialog('itypes', route), stypes: () => labelDialog('stypes', route), ptypes: () => labelDialog('ptypes', route)};
   $$('.setr[data-s]', m).forEach(b => b.onclick = () => { m.close(); open[b.dataset.s](); });
   $('[data-sw=ibadge]', m).onclick = e => {
@@ -1154,6 +1155,29 @@ function settingsDialog() {
       route();
     } catch (x) { fail(x); b.disabled = false; }
   };
+}
+// 프로톤 기본 암호: 서버 설정에 두고(이 서재 전체), 암호 걸린 링크에 칸을 비워 두면 이걸로 열어 봄
+let protonPw = null;
+async function defaultProtonPw() {
+  if (protonPw === null) { try { protonPw = (await api('GET', '/api/proton-pw')).pw || ''; } catch (e) { return ''; } }
+  return protonPw;
+}
+async function protonPwDialog() {
+  const m = modal(`<header><h2>프로톤 기본 암호</h2>${xBtn}</header>
+    <div class="bd">
+      <p class="hint" style="margin:0">프로톤 링크에 암호가 걸려 있는데 암호 칸을 비워 두면 이 암호를 넣어 봐요. 업데이트 알림의 프로톤 폴더 확인에도 써요.</p>
+      <label class="field">기본 암호<span class="row" style="flex-wrap:nowrap;gap:6px"><input class="inp" id="ppwIn" type="password" autocomplete="off" maxlength="200" style="flex:1"><button type="button" class="btn sm ghost" id="ppwShow">보기</button></span></label>
+    </div>
+    <footer><button class="btn ghost danger" id="ppwDel">지우기</button><span class="note">이 서재에 저장돼요</span><button class="btn" data-close>취소</button><button class="btn pri" id="ppwOk">저장</button></footer>`, 'narrow');
+  const inp = $('#ppwIn', m);
+  inp.value = await defaultProtonPw();
+  $('#ppwShow', m).onclick = e => { const on = inp.type === 'password'; inp.type = on ? 'text' : 'password'; e.currentTarget.textContent = on ? '가리기' : '보기'; };
+  const save = async pw => {
+    try { const d = await api('PUT', '/api/proton-pw', {pw}); protonPw = pw; S.state = d.state; m.close(); toast(pw ? '기본 암호를 저장했어요' : '기본 암호를 지웠어요'); } catch (e) { fail(e); }
+  };
+  $('#ppwOk', m).onclick = () => save(inp.value.trim());
+  $('#ppwDel', m).onclick = () => save('');
+  inp.onkeydown = e => { if (e.key === 'Enter' && !e.isComposing) save(inp.value.trim()); };
 }
 function introBadge() { try { return localStorage.getItem('bs-ibadge') === '1'; } catch (e) { return false; } }
 
@@ -1973,7 +1997,12 @@ async function protonRelay(req, appVersion) {
 async function protonList(url, password) {
   const lib = await loadProton();
   try { return await lib.open(url, password, protonRelay); } catch (e) {
-    throw e.needPassword ? new Error(password ? '암호가 틀렸어요' : '암호가 걸린 링크예요 — 위 칸에 암호를 넣어 주세요') : e;
+    if (!e.needPassword) throw e;
+    const d = password ? '' : await defaultProtonPw();  // 칸을 비워 두면 설정의 기본 암호로
+    if (d) {
+      try { return await lib.open(url, d, protonRelay); } catch (e2) { throw new Error('기본 암호로는 안 열려요 — 위 칸에 이 링크 암호를 넣어 주세요'); }
+    }
+    throw new Error(password ? '암호가 틀렸어요' : '암호가 걸린 링크예요 — 위 칸에 암호를 넣어 주세요 (설정에 기본 암호를 넣어 두면 알아서 넣어요)');
   }
 }
 const pdirOf = path => path.includes('/') ? path.slice(0, path.lastIndexOf('/')) : '';
@@ -2012,7 +2041,7 @@ function arcaPane(m, pane, bot) {
       <div class="arl">${links.map((s, i) => s.kind === 'link'
         ? `<div class="arr off"><span class="dk">${h(s.label)}</span><span class="dp">${h(s.url)}</span><span class="ars">${h(s.why)} — 링크는 보관해요</span></div>`
         : `<label class="arr"><input type="checkbox" data-i="${i}"${s.pic ? '' : ' checked'}><span class="dk${s.pic ? '' : ' k-card'}">${h(s.pic ? '그림 링크' : s.label)}</span><span class="dp">${h(s.url)}</span><span class="ars" data-s="${i}"></span>${s.kind === 'proton'
-          ? `<input class="inp arpw" data-pw="${i}" placeholder="링크에 따로 건 암호 (있으면 넣고 Enter)" autocomplete="off">` : ''}</label>${s.kind === 'proton' ? `<div class="pxl" data-px="${i}"></div>` : ''}`).join('')}
+          ? `<input class="inp arpw" data-pw="${i}" placeholder="링크에 따로 건 암호 (있으면 넣고 Enter · 비우면 기본 암호)" autocomplete="off">` : ''}</label>${s.kind === 'proton' ? `<div class="pxl" data-px="${i}"></div>` : ''}`).join('')}
 </div>
       <div class="row" style="justify-content:flex-end;margin-top:12px"><button class="btn pri" id="arGo">${links.some(s => s.kind !== 'link') ? '받아서 살펴보기' : '글만으로 들이기'}</button></div>`;
     $('#arGo', m).onclick = run;
