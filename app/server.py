@@ -65,6 +65,7 @@ API (JSON):
   GET    /api/auth   PUT /api/auth {mode, current, password}   POST /api/auth/login {password}   POST /api/auth/logout
   PUT    /api/marks                      {chat_id, idx, on, memo, image, drop_image} 장면 표시
   GET    /api/proton-pw   PUT /api/proton-pw {pw}   (X-BS) 프로톤 기본 암호 — 암호 걸린 링크에 따로 안 넣으면 이걸로 열어 봄 (빈 글이면 지움)
+  POST   /api/arca/match {url, author, title, realm: [uuid]}   아카 바로 보내기로 온 글이 어느 봇 것인지 → [{id, name, why, strong}]
   GET    /api/updates                    업데이트 알림 {on, realm_at, proton_at, running, msg, sources: [확인할 곳]} (설정에서 켜야 돎)
   PUT    /api/updates {on}               켜기·끄기 (켜면 바로 한 번 확인)   POST /api/updates/run  랠름 지금 확인
   POST   /api/updates/observe {id, root: folder|file, files: [[경로, 크기]] | err}   브라우저가 본 프로톤 폴더 목록
@@ -2366,6 +2367,40 @@ def upd_cover(bot_id=None):
     return out
 
 
+def arca_match(d):
+    """아카 글 → 그 봇 후보. 강한 것(같은 글 주소·같은 랠름 링크·작성자+제목에 봇 이름) 먼저, 그다음 같은 작성자."""
+    url = re.split(r"[?#]", str(d.get("url") or ""))[0][:300]
+    author, title = str(d.get("author") or "").strip()[:60], str(d.get("title") or "")[:200]
+    norm = lambda t: re.sub(r"[\W_]+", "", str(t or "")).lower()
+    out = {}
+
+    def add(bid, why, strong):
+        if bid not in out or strong and not out[bid][1]:
+            out[bid] = (why, strong)
+    if re.match(r"https://arca\.live/b/[\w-]+/\d+$", url):
+        for r in db.q("SELECT v.bot_id FROM intros i JOIN versions v ON v.id=i.version_id WHERE i.url=? OR i.url LIKE ?", (url, url + "?%")):
+            add(r["bot_id"], "저장해 둔 소개글과 같은 글", True)
+        for r in db.q("SELECT bot_id FROM links WHERE url=? OR url LIKE ?", (url, url + "?%")):
+            add(r["bot_id"], "주요 링크에 있는 글", True)
+    for u in (d.get("realm") or [])[:10]:
+        if re.fullmatch(r"[0-9a-f]{8}-(?:[0-9a-f]{4}-){3}[0-9a-f]{12}", str(u).lower()):
+            for r in db.q("SELECT bot_id FROM links WHERE LOWER(url) LIKE ?", (f"%realm.risuai.net/character/{str(u).lower()}%",)):
+                add(r["bot_id"], "같은 랠름 링크", True)
+    if author:
+        nt = norm(title)
+        for b in db.q("""SELECT DISTINCT b.id, b.name FROM bots b LEFT JOIN versions v ON v.bot_id=b.id LEFT JOIN intros i ON i.version_id=v.id
+                         WHERE i.author=? OR b.creator=?""", (author, author)):
+            n = norm(b["name"])
+            if n and len(n) >= 2 and n in nt:
+                add(b["id"], "같은 작성자 · 제목에 봇 이름", True)
+            else:
+                add(b["id"], "같은 작성자", False)
+    names = {r["id"]: r for r in db.q(f"SELECT id, name, cover, itype FROM bots WHERE id IN ({','.join('?' * len(out)) or 'NULL'})", tuple(out))}
+    rows = [{"id": k, "name": names[k]["name"], "cover": names[k]["cover"], "item": bool(names[k]["itype"]), "why": w, "strong": s}
+            for k, (w, s) in out.items() if k in names]
+    return sorted(rows, key=lambda x: (not x["strong"], x["name"]))[:20]
+
+
 def upd_detail(bid):
     """봇 페이지 알림 줄: '업데이트?'인 곳마다 무엇이 달라졌는지."""
     out = []
@@ -3350,6 +3385,8 @@ class Handler(BaseHTTPRequestHandler):
                 return self.relay_proton(d)
             if p and p[0] == "updates" and len(p) == 2:
                 return self.post_updates(p[1], d)
+            if p == ["arca", "match"]:
+                return self.send(200, arca_match(d))
             if p and len(p) == 3 and p[0] == "files" and p[1].isdigit() and p[2] == "link":
                 return self.link_file(int(p[1]), d.get("version_id"))
             if p == ["articles"]:  # {owner: pgroup|style, owner_id, article_id?, html, title, url, author} 붙여넣은 아카 글

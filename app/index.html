@@ -624,6 +624,12 @@ img.emo{display:block;max-width:min(300px,100%);max-height:380px;width:auto;marg
 @media (max-width:520px){.ucov{grid-template-columns:repeat(2,minmax(0,1fr))}}
 .ud{display:inline-block;width:8px;height:8px;border-radius:50%;margin-left:7px;vertical-align:1px;background:var(--mute)}
 .ud.ok{background:#4CC38A}.ud.err{background:#E5484D}.ud.wait{background:transparent;border:1.5px solid var(--mute)}
+.arcac{display:flex;flex-direction:column;gap:6px;margin-top:8px}
+.arcab{display:flex;align-items:center;gap:12px;padding:8px 10px;border-radius:12px;border:1px solid var(--line);background:var(--card2);color:var(--ink);text-align:left;cursor:pointer}
+.arcab:hover{border-color:var(--acc)}
+.arcab img,.arcab .ph{width:40px;height:52px;flex:none;border-radius:8px;object-fit:cover;display:grid;place-items:center;font-weight:700;color:#fff}
+.arcab span{display:flex;flex-direction:column;min-width:0}
+.arcab small{font-size:12px;color:var(--mute)}
 .updst{display:flex;flex-wrap:wrap;align-items:center;gap:8px;margin-top:10px;padding-top:10px;border-top:1px solid var(--line);font-size:13px;color:var(--ink3)}
 .updst b{color:var(--ink)}
 .updst .tog{min-height:30px;font-size:12.5px}
@@ -1142,10 +1148,11 @@ function settingsDialog() {
       ${row('ptypes', 'user', '페르소나 분류', '페르소나 위 칸', `${(st.ptypes || []).length}개`)}
       <p class="legend">자료</p>
       ${row('export', 'dl', '내보내기 · 들이기', '서재를 압축 파일 하나로 받기 · 받아 둔 파일 다시 들이기', '')}
+      ${row('asend', 'link', '아카 바로 보내기', '아카 글에서 북마크 한 번으로 봇카이브에 넣기', '')}
       ${row('ppw', 'lock', '프로톤 기본 암호', '암호 걸린 프로톤 링크에 따로 안 넣으면 이걸로 열어요', st.proton_pw ? '넣어 둠' : '없음')}
       ${row('lock', 'lock', '잠금', '비밀번호를 언제 물을지', LOCK[(S.auth || {}).mode] || LOCK.off)}
     </div></div>`, 'narrow');
-  const open = {theme: themeDialog, lock: lockDialog, export: exportDialog, upd: updDialog, ppw: protonPwDialog,
+  const open = {theme: themeDialog, lock: lockDialog, export: exportDialog, upd: updDialog, ppw: protonPwDialog, asend: arcaSendDialog,
     statuses: () => labelDialog('statuses', route), itypes: () => labelDialog('itypes', route), stypes: () => labelDialog('stypes', route), ptypes: () => labelDialog('ptypes', route)};
   $$('.setr[data-s]', m).forEach(b => b.onclick = () => { m.close(); open[b.dataset.s](); });
   $('[data-sw=ibadge]', m).onclick = e => {
@@ -1173,6 +1180,20 @@ async function defaultProtonPw() {
   if (protonPw === null) { try { protonPw = (await api('GET', '/api/proton-pw')).pw || ''; } catch (e) { return ''; } }
   return protonPw;
 }
+function arcaSendDialog() {
+  const m = modal(`<header><h2>아카 바로 보내기</h2>${xBtn}</header>
+    <div class="bd">
+      <p style="margin:0">아래 단추를 <b>브라우저 북마크바로 끌어다 놓으세요.</b> 아카 글을 보다가 그 북마크를 누르면 봇카이브 탭이 열리고 글이 바로 들어가요.</p>
+      <div class="row" style="justify-content:center;padding:14px 0"><a class="btn pri bmk" id="asBmk" href="${h(sendBookmarklet())}">${ic('link', 16)}봇카이브로</a></div>
+      <ul class="hint" style="padding-left:18px;line-height:1.8;margin:0">
+        <li>접힌 곳까지 펼쳐서 본문·제목·작성자·주소를 가져와요</li>
+        <li>저장해 둔 소개글 주소 · 글 속 랠름 링크 · 작성자와 제목으로 <b>어느 봇인지 찾아</b> '게시글로 업데이트'를 열어요. 못 찾으면 고르거나 새 봇으로 들여요</li>
+        <li>처음 누를 때 팝업이 막히면, 주소창 오른쪽에서 아카라이브의 팝업을 허용해 주세요</li>
+        <li>컴퓨터 브라우저용이에요. 봇카이브 주소(${h(location.origin)})가 바뀌면 북마크를 다시 만들어 주세요</li></ul>
+    </div>
+    <footer><span class="note"></span><button class="btn" data-close>닫기</button></footer>`, 'narrow');
+  $('#asBmk', m).onclick = e => { e.preventDefault(); toast('누르지 말고 북마크바로 끌어다 놓아 주세요'); };
+}
 async function protonPwDialog() {
   const m = modal(`<header><h2>프로톤 기본 암호</h2>${xBtn}</header>
     <div class="bd">
@@ -1191,6 +1212,50 @@ async function protonPwDialog() {
   inp.onkeydown = e => { if (e.key === 'Enter' && !e.isComposing) save(inp.value.trim()); };
 }
 function introBadge() { try { return localStorage.getItem('bs-ibadge') === '1'; } catch (e) { return false; } }
+
+// ---- 아카 바로 보내기 받기: 아카 글 탭의 북마클릿이 보낸 글 → 어느 봇인지 찾아 '게시글로 업데이트' (없으면 봇 들이기 아카 탭) ----
+try { if (!window.name) window.name = 'botkive'; } catch (e) {}  // 북마클릿이 열린 봇카이브 탭을 다시 씀
+let arcaLast = '';
+addEventListener('message', e => {
+  if (e.origin !== 'https://arca.live' || !e.data || e.data.bk !== 'arca' || typeof e.data.raw !== 'string') return;
+  try { e.source.postMessage({bk: 'got'}, e.origin); } catch (x) {}
+  if (e.data.raw === arcaLast || e.data.raw.length > 8e6) return;  // 답이 닿기 전에 한 번 더 온 것
+  arcaLast = e.data.raw;
+  arcaArrive(e.data.raw).catch(fail);
+});
+async function arcaArrive(raw) {
+  const got = pickArticle(raw);
+  if (!got) return toast('아카 글 본문을 못 찾았어요', true);
+  if (S.state === undefined || !S.state) await loadState();
+  document.querySelectorAll('.dim').forEach(d => d.close());
+  const realm = [...new Set([...raw.matchAll(/realm\.risuai\.net\/character\/([0-9a-f]{8}-(?:[0-9a-f]{4}-){3}[0-9a-f]{12})/gi)].map(m => m[1].toLowerCase()))];
+  const cands = await api('POST', '/api/arca/match', {url: got.url, author: got.author, title: got.title, realm});
+  const strong = cands.filter(c => c.strong);
+  if (strong.length === 1) return arcaToBot(strong[0].id, got);
+  const m = modal(`<header><h2>어느 봇의 글이에요?</h2><span>${h(got.title || '아카 글')}${got.author ? ` · ${h(got.author)}` : ''}</span>${xBtn}</header>
+    <div class="bd">
+      ${cands.length ? `<p class="hint" style="margin:0">${strong.length ? '맞을 것 같은 봇이 여럿이에요.' : '딱 맞는 봇은 못 찾았어요. 같은 작성자의 봇이에요.'} 고르면 그 봇의 '게시글로 업데이트'로 가요.</p>
+        <div class="arcac">${cands.map(c => `<button type="button" class="arcab" data-id="${c.id}">${c.cover ? `<img src="/m/${h(c.cover)}" alt="">` : `<span class="ph" style="background:${tint(c.id)}">${h([...(c.name || '?')][0])}</span>`}
+          <span><b>${h(c.name)}</b><small>${h(c.why)}</small></span></button>`).join('')}</div>`
+        : '<p class="hint" style="margin:0">이 글과 이어진 봇을 못 찾았어요. 새 봇으로 들이거나, 서재에서 봇을 골라 주세요.</p>'}
+      <label class="field">다른 봇 찾기<input class="inp" id="arcaQ" placeholder="봇 이름" autocomplete="off"></label><div class="arcac" id="arcaHits"></div>
+    </div>
+    <footer><span class="note"></span><button class="btn" data-close>닫기</button><button class="btn pri" id="arcaNew">${ic('plus', 16)}새 봇으로 들이기</button></footer>`, 'narrow');
+  const pick = el => el.addEventListener('click', e => { const b = e.target.closest('[data-id]'); if (b) { m.close(); arcaToBot(+b.dataset.id, got); } });
+  pick(m);
+  let all = null;
+  $('#arcaQ', m).oninput = async e => {
+    const q = e.target.value.trim().toLowerCase();
+    all = all || await api('GET', '/api/bots');
+    $('#arcaHits', m).innerHTML = q ? all.filter(b => b.name.toLowerCase().includes(q)).slice(0, 8).map(c => `<button type="button" class="arcab" data-id="${c.id}"><span><b>${h(c.name)}</b><small>${h(c.creator || '')}</small></span></button>`).join('') : '';
+  };
+  $('#arcaNew', m).onclick = () => { m.close(); addBot({tab: 'arca', arca: got}); };
+}
+async function arcaToBot(id, got) {
+  replaceHash(`#/b/${id}/files`);
+  await viewBot(id, 'files');
+  arcaUpdate(got);
+}
 
 // ---- 업데이트 알림 (설정에서 켬): 랠름은 서버가 매일, 프로톤 폴더는 여기(브라우저)서 열 때 하루 한 번 ----
 const updOn = () => !!(S.state && S.state.upd_on);
@@ -1807,9 +1872,10 @@ function realmBox(el, onFile) {
 }
 const ADD_TABS = {card: ['dl', '카드 · 랠름', '카드 파일을 넣으면 이름·표지를 읽어 와요'], dir: ['folder', '폴더', '봇 여러 개를 폴더째 한꺼번에'],
   arca: ['link', '아카 글 붙여넣기', '글 속 링크에서 봇 파일을 받고, 글은 소개글로']};
-async function addBot() {
-  let tab = 'card';
+async function addBot(opt = {}) {
+  let tab = 'card', pre = opt.arca || null;
   try { if (ADD_TABS[localStorage.getItem('bs-addtab')]) tab = localStorage.getItem('bs-addtab'); } catch (e) {}
+  if (opt.tab) tab = opt.tab;
   const m = modal(`<header><h2>봇 들이기</h2><span id="addSub"></span>${xBtn}</header>
     <div class="bd" id="addBody">
       <nav class="tabs atabs">${Object.entries(ADD_TABS).map(([k, [i, t]]) => `<button type="button" class="tab" data-t="${k}">${ic(i, 16)}${t}</button>`).join('')}</nav>
@@ -1876,7 +1942,7 @@ async function addBot() {
     $$('.atabs .tab', m).forEach(b => b.setAttribute('aria-current', b.dataset.t === t ? 'page' : 'false'));
     $('#addSub', m).textContent = ADD_TABS[t][2];
     const pane = $('#addPane', m);
-    if (t === 'arca') return arcaPane(m, pane);
+    if (t === 'arca') { const p = pre; pre = null; return arcaPane(m, pane, undefined, p); }
     pane.innerHTML = t === 'card' ? `
       <div class="drop" id="addDrop" tabindex="0" role="button"><span style="color:var(--acc)">${ic('dl', 30, 1.6)}</span><b>카드 파일을 끌어다 놓거나 눌러서 고르기</b><span>.charx · .png · .jpeg · .json — 리스에서 내보낸 카드</span></div>
       <div id="addRealm"></div>
@@ -2039,17 +2105,18 @@ async function unzipBot(file) {
   return out;
 }
 // 봇 페이지 자료실 '게시글로 업데이트' — 아카 탭과 같은 흐름, 들일 곳은 이 봇의 새 버전
-function arcaUpdate() {
+function arcaUpdate(pre) {
   const m = modal(`<header><h2>게시글로 업데이트</h2><span>${h(B.name)} · 아카 글 속 링크에서 받아 새 버전으로</span>${xBtn}</header>
     <div class="bd" id="addBody"><div class="apane" id="addPane"></div></div>`);
-  arcaPane(m, $('#addPane', m), B);
+  arcaPane(m, $('#addPane', m), B, pre);
 }
-function arcaPane(m, pane, bot) {
+function arcaPane(m, pane, bot, pre) {
   const art = {title: '', author: '', url: '', date: ''};
   pane.innerHTML = `
     <div class="paste apaste" id="arPaste" contenteditable="true" data-ph="아카 글을 여기에 붙여넣기 (Ctrl+V)"></div>
     <p class="hint" style="margin:0">아카 글 화면에서 <b>Ctrl+A → Ctrl+C</b>로 통째로 복사해 붙여넣으면 본문만 골라요(접힌 곳까지는 <a class="bmk" id="arBmk" href="${h(BOOKMARKLET)}">📋 아카 본문 복사</a> 북마크로).
-      글 속 랠름·프로톤 드라이브·메가·구글 드라이브·드롭박스·픽셀드레인·깃허브 링크와 카드 파일 링크를 찾아 받고, 붙여넣은 글은 소개글로 같이 보관해요.</p>
+      글 속 랠름·프로톤 드라이브·메가·구글 드라이브·드롭박스·픽셀드레인·깃허브 링크와 카드 파일 링크를 찾아 받고, 붙여넣은 글은 소개글로 같이 보관해요.
+      복사 없이 바로 넣으려면 설정의 <b>아카 바로 보내기</b> 북마크를 써 보세요.</p>
     <div id="arFound"></div>`;
   $('#arBmk', m).onclick = e => { e.preventDefault(); toast('이 단추를 북마크바로 끌어다 놓은 뒤, 아카 글 화면에서 눌러 주세요'); };
   const box = $('#arPaste', m);
@@ -2119,6 +2186,11 @@ function arcaPane(m, pane, bot) {
     setTimeout(draw);
   };
   box.oninput = () => { clearTimeout(timer); timer = setTimeout(draw, 400); };
+  if (pre) {  // 아카 바로 보내기로 받은 글
+    box.innerHTML = pre.html;
+    Object.assign(art, {title: pre.title, author: pre.author, url: pre.url, date: pre.date});
+    setTimeout(draw);
+  }
   const run = async () => {
     const go = $('#arGo', m);
     go.disabled = true; box.contentEditable = 'false';
@@ -3465,6 +3537,8 @@ function introImport(v, it) {
 }
 // 북마크용: 아카 글에서 누르면 접힌 곳(details)까지 펼치고 제목~본문을 골라 복사
 const BOOKMARKLET = 'javascript:' + encodeURIComponent("(()=>{const c=document.querySelector('.article-content');if(!c){alert('아카라이브 글 화면에서 눌러 주세요');return}c.querySelectorAll('details').forEach(d=>d.open=true);const h=document.querySelector('.article-head');const r=document.createRange();r.setStartBefore(h&&h.compareDocumentPosition(c)&4?h:c);r.setEndAfter(c);const s=getSelection();s.removeAllRanges();s.addRange(r);let ok=false;try{ok=document.execCommand('copy')}catch(e){}if(ok)s.removeAllRanges();alert(ok?'본문을 접힌 곳까지 펼쳐서 복사했어요. 봇 서재 붙여넣기 칸에 Ctrl+V 하세요.':'본문을 접힌 곳까지 펼쳐서 골라 뒀어요. 이제 Ctrl+C 를 누르고 봇 서재에 붙여넣으세요.')})()");
+// 아카 바로 보내기: 아카 글 화면에서 누르면 접힌 곳까지 펼쳐 본문을 떼어 봇카이브 탭으로 건넴 (postMessage, 받았다는 답이 올 때까지 다시 보냄)
+const sendBookmarklet = () => 'javascript:' + encodeURIComponent(`(()=>{const O=${JSON.stringify(location.origin)};const c=document.querySelector('.article-content');if(!c){alert('아카라이브 글 화면에서 눌러 주세요');return}if(window.name==='botkive')window.name='';c.querySelectorAll('details').forEach(d=>d.open=true);const w=document.createElement('div');const h=document.querySelector('.article-head');if(h)w.append(h.cloneNode(true));w.append(c.cloneNode(true));for(const[s,a]of[['[href]','href'],['[src]','src']])w.querySelectorAll(s).forEach(e=>{try{e.setAttribute(a,new URL(e.getAttribute(a),location.href).href)}catch(x){}});const raw=w.innerHTML+'<a href="'+location.href.split(/[?#]/)[0]+'"></a>';const t=window.open(O+'/#/arca-in','botkive');if(!t){alert('팝업이 막혔어요. 주소창 오른쪽에서 이 사이트의 팝업을 허용해 주세요');return}let ok=false,n=0;const on=e=>{if(e.origin===O&&e.data&&e.data.bk==='got'){ok=true;removeEventListener('message',on)}};addEventListener('message',on);const go=()=>{if(ok)return;if(++n>60){removeEventListener('message',on);alert('봇카이브가 답하지 않아요. 봇카이브가 열리는지 확인해 주세요');return}try{t.postMessage({bk:'arca',raw},O)}catch(x){}setTimeout(go,500)};setTimeout(go,300)})()`);
 // 붙여넣은 HTML에 아카 글 화면이 통째로 들어 있으면 본문(.article-content)과 제목·글쓴이·주소만 골라냄
 function pickArticle(raw) {
   if (!raw || !/article-content/.test(raw)) return null;
@@ -5848,6 +5922,7 @@ async function route() {
     if (!r.length) return await viewMain();
     if (r[0] === 'all') return await viewHome();
     if (r[0] === 'inbox') return await viewInbox();
+    if (r[0] === 'arca-in') { toast('아카 글을 받는 중…'); replaceHash('#/'); return await viewMain(); }
     if (r[0] === 'f' && r[1]) return await viewHome(+r[1]);
     if (r[0] === 'b' && r[1]) return await viewBot(+r[1], r[2]);
     if (r[0] === 'c' && r[1]) return await viewChat(+r[1], +r[2] || 0);
