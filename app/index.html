@@ -625,6 +625,15 @@ img.emo{display:block;max-width:min(300px,100%);max-height:380px;width:auto;marg
 .ud{display:inline-block;width:8px;height:8px;border-radius:50%;margin-left:7px;vertical-align:1px;background:var(--mute)}
 .ud.ok{background:#4CC38A}.ud.err{background:#E5484D}.ud.wait{background:transparent;border:1.5px solid var(--mute)}
 .arcac{display:flex;flex-direction:column;gap:6px;margin-top:8px}
+.arcaw{display:grid;grid-template-columns:1fr 1fr;gap:10px}
+@media (max-width:520px){.arcaw{grid-template-columns:1fr}}
+.arcaw-b{position:relative;display:flex;flex-direction:column;align-items:flex-start;gap:6px;padding:16px;border-radius:16px;border:1px solid var(--line);background:var(--card2);color:var(--ink);text-align:left;cursor:pointer}
+.arcaw-b:hover{border-color:var(--acc)}
+.arcaw-b>svg{color:var(--acc-text)}
+.arcaw-b b{font-size:15.5px}
+.arcaw-b small{font-size:12.5px;color:var(--mute);line-height:1.5}
+.arcaw-b.rec{border-color:var(--acc);background:color-mix(in srgb,var(--acc) 12%,var(--card2))}
+.arcaw-b em{position:absolute;right:12px;top:12px;font-style:normal;font-size:11.5px;font-weight:700;padding:2px 8px;border-radius:999px;color:var(--acc-ink);background:var(--acc)}
 .arcab{display:flex;align-items:center;gap:12px;padding:8px 10px;border-radius:12px;border:1px solid var(--line);background:var(--card2);color:var(--ink);text-align:left;cursor:pointer}
 .arcab:hover{border-color:var(--acc)}
 .arcab img,.arcab .ph{width:40px;height:52px;flex:none;border-radius:8px;object-fit:cover;display:grid;place-items:center;font-weight:700;color:#fff}
@@ -1148,7 +1157,7 @@ function settingsDialog() {
       ${row('ptypes', 'user', '페르소나 분류', '페르소나 위 칸', `${(st.ptypes || []).length}개`)}
       <p class="legend">자료</p>
       ${row('export', 'dl', '내보내기 · 들이기', '서재를 압축 파일 하나로 받기 · 받아 둔 파일 다시 들이기', '')}
-      ${row('asend', 'link', '아카 바로 보내기', '아카 글에서 북마크 한 번으로 봇카이브에 넣기', '')}
+      ${row('asend', 'link', '아카 바로 보내기', '아카 글에서 북마크 한 번으로 — 새 봇 들이기 · 업데이트', '')}
       ${row('ppw', 'lock', '프로톤 기본 암호', '암호 걸린 프로톤 링크에 따로 안 넣으면 이걸로 열어요', st.proton_pw ? '넣어 둠' : '없음')}
       ${row('lock', 'lock', '잠금', '비밀번호를 언제 물을지', LOCK[(S.auth || {}).mode] || LOCK.off)}
     </div></div>`, 'narrow');
@@ -1183,11 +1192,11 @@ async function defaultProtonPw() {
 function arcaSendDialog() {
   const m = modal(`<header><h2>아카 바로 보내기</h2>${xBtn}</header>
     <div class="bd">
-      <p style="margin:0">아래 단추를 <b>브라우저 북마크바로 끌어다 놓으세요.</b> 아카 글을 보다가 그 북마크를 누르면 봇카이브 탭이 열리고 글이 바로 들어가요.</p>
+      <p style="margin:0">아래 단추를 <b>브라우저 북마크바로 끌어다 놓으세요.</b> 아카 글을 보다가 그 북마크를 누르면 봇카이브 탭이 열리고 글이 바로 들어가요. <b>새 봇 들이기</b>와 <b>있는 봇 업데이트</b> 둘 다 이걸로 해요.</p>
       <div class="row" style="justify-content:center;padding:14px 0"><a class="btn pri bmk" id="asBmk" href="${h(sendBookmarklet())}">${ic('link', 16)}봇카이브로</a></div>
       <ul class="hint" style="padding-left:18px;line-height:1.8;margin:0">
         <li>접힌 곳까지 펼쳐서 본문·제목·작성자·주소를 가져와요</li>
-        <li>저장해 둔 소개글 주소 · 글 속 랠름 링크 · 작성자와 제목으로 <b>어느 봇인지 찾아</b> '게시글로 업데이트'를 열어요. 못 찾으면 고르거나 새 봇으로 들여요</li>
+        <li>받으면 먼저 <b>새 봇으로 들이기 / 있는 봇 업데이트</b>를 물어요. 저장해 둔 소개글 주소 · 글 속 랠름 링크 · 작성자와 제목으로 이미 있는 봇을 찾으면 그 봇의 업데이트를, 못 찾으면 새 봇을 추천해요</li>
         <li>처음 누를 때 팝업이 막히면, 주소창 오른쪽에서 아카라이브의 팝업을 허용해 주세요</li>
         <li>컴퓨터 브라우저용이에요. 봇카이브 주소(${h(location.origin)})가 바뀌면 북마크를 다시 만들어 주세요</li></ul>
     </div>
@@ -1230,17 +1239,22 @@ async function arcaArrive(raw) {
   document.querySelectorAll('.dim').forEach(d => d.close());
   const realm = [...new Set([...raw.matchAll(/realm\.risuai\.net\/character\/([0-9a-f]{8}-(?:[0-9a-f]{4}-){3}[0-9a-f]{12})/gi)].map(m => m[1].toLowerCase()))];
   const cands = await api('POST', '/api/arca/match', {url: got.url, author: got.author, title: got.title, realm});
-  const strong = cands.filter(c => c.strong);
-  if (strong.length === 1) return arcaToBot(strong[0].id, got);
-  const m = modal(`<header><h2>어느 봇의 글이에요?</h2><span>${h(got.title || '아카 글')}${got.author ? ` · ${h(got.author)}` : ''}</span>${xBtn}</header>
+  const strong = cands.filter(c => c.strong), one = strong.length === 1 ? strong[0] : null, rest = cands.filter(c => c !== one);
+  const botBtn = c => `<button type="button" class="arcab" data-id="${c.id}">${c.cover ? `<img src="/m/${h(c.cover)}" alt="">` : `<span class="ph" style="background:${tint(c.id)}">${h([...(c.name || '?')][0])}</span>`}
+    <span><b>${h(c.name)}</b><small>${h(c.why)}</small></span></button>`;
+  // 첫 안내: 새 봇으로 들이기 / 있는 봇 업데이트 — 맞는 봇을 찾았으면 업데이트 쪽을, 아니면 새 봇 쪽을 추천
+  const m = modal(`<header><h2>아카 글을 받았어요</h2><span>${h(got.title || '아카 글')}${got.author ? ` · ${h(got.author)}` : ''}</span>${xBtn}</header>
     <div class="bd">
-      ${cands.length ? `<p class="hint" style="margin:0">${strong.length ? '맞을 것 같은 봇이 여럿이에요.' : '딱 맞는 봇은 못 찾았어요. 같은 작성자의 봇이에요.'} 고르면 그 봇의 '게시글로 업데이트'로 가요.</p>
-        <div class="arcac">${cands.map(c => `<button type="button" class="arcab" data-id="${c.id}">${c.cover ? `<img src="/m/${h(c.cover)}" alt="">` : `<span class="ph" style="background:${tint(c.id)}">${h([...(c.name || '?')][0])}</span>`}
-          <span><b>${h(c.name)}</b><small>${h(c.why)}</small></span></button>`).join('')}</div>`
-        : '<p class="hint" style="margin:0">이 글과 이어진 봇을 못 찾았어요. 새 봇으로 들이거나, 서재에서 봇을 골라 주세요.</p>'}
-      <label class="field">다른 봇 찾기<input class="inp" id="arcaQ" placeholder="봇 이름" autocomplete="off"></label><div class="arcac" id="arcaHits"></div>
+      <div class="arcaw">
+        <button type="button" class="arcaw-b${one ? '' : ' rec'}" id="arcaNew">${one ? '' : '<em>추천</em>'}${ic('plus', 22)}<b>새 봇으로 들이기</b><small>글 속 링크에서 카드·모듈을 받아 서재에 새로 꽂고, 글은 소개글로</small></button>
+        ${one ? `<button type="button" class="arcaw-b rec" data-id="${one.id}"><em>추천</em>${ic('dl', 22)}<b>${h(one.name)} 업데이트</b><small>${h(one.why)} — 새 버전으로 넣어요</small></button>`
+          : `<button type="button" class="arcaw-b" id="arcaUpd">${ic('dl', 22)}<b>있는 봇 업데이트</b><small>${rest.length ? '아래에서 봇을 골라 주세요' : '아래에서 봇 이름을 찾아 주세요'}</small></button>`}
+      </div>
+      ${rest.length ? `<p class="legend" style="font-size:15px;margin:16px 0 0">${one ? '다른 봇의 업데이트로' : strong.length ? '맞을 것 같은 봇' : '같은 작성자의 봇'}</p><div class="arcac">${rest.map(botBtn).join('')}</div>` : ''}
+      <label class="field" style="margin-top:12px">${rest.length || one ? '다른 봇 찾기' : '업데이트할 봇 찾기'}<input class="inp" id="arcaQ" placeholder="봇 이름" autocomplete="off"></label><div class="arcac" id="arcaHits"></div>
     </div>
-    <footer><span class="note"></span><button class="btn" data-close>닫기</button><button class="btn pri" id="arcaNew">${ic('plus', 16)}새 봇으로 들이기</button></footer>`, 'narrow');
+    <footer><span class="note">고르면 그다음은 지금과 같아요 — 받을 파일 고르기 → 넣기</span><button class="btn" data-close>닫기</button></footer>`, 'narrow');
+  if ($('#arcaUpd', m)) $('#arcaUpd', m).onclick = () => $('#arcaQ', m).focus();
   const pick = el => el.addEventListener('click', e => { const b = e.target.closest('[data-id]'); if (b) { m.close(); arcaToBot(+b.dataset.id, got); } });
   pick(m);
   let all = null;
