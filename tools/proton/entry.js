@@ -53,7 +53,9 @@ async function open(url, password, relay) {
       await walk(ch, depth ? path + nameOf(node) + '/' : path, depth + 1);
     }
   };
-  await walk(await pub.getRootNode(), '', 0);
+  const root = await pub.getRootNode();
+  await walk(root, '', 0);
+  out.root = root.type;  // 'file' = 단일 파일 링크 (업데이트 알림은 폴더 링크만 봄)
   return out;
 }
 

@@ -604,6 +604,18 @@ img.emo{display:block;max-width:min(300px,100%);max-height:380px;width:auto;marg
 [aria-checked=true] .swt::after{transform:translateX(17px);background:var(--acc-ink)}
 .ibg{position:absolute;left:8px;top:8px;padding:2px 8px;border-radius:999px;font-size:11.5px;font-weight:600;color:#F2CF8F;background:rgba(10,10,12,.72);backdrop-filter:blur(6px)}
 .ibg.no{color:#B9B7BE}
+.ubg{position:absolute;right:8px;top:8px;padding:2px 8px;border-radius:999px;font-size:11.5px;font-weight:700;color:var(--acc-ink);background:var(--acc);box-shadow:0 2px 8px rgba(0,0,0,.35)}
+.updb{display:flex;flex-wrap:wrap;align-items:center;gap:10px 12px;margin-top:14px;padding:12px 14px;border-radius:14px;background:color-mix(in srgb,var(--acc) 12%,transparent);border:1px solid color-mix(in srgb,var(--acc) 35%,transparent)}
+.updb>svg{flex:none;color:var(--acc-text)}
+.updb .tx{flex:1 1 260px;min-width:0;display:flex;flex-direction:column;gap:2px;font-size:13.5px}
+.updb .tx b{color:var(--acc-text)}
+.updb .tx span{color:var(--ink2);overflow-wrap:anywhere}
+.updb .acts{display:flex;flex-wrap:wrap;gap:6px}
+.updl{display:flex;flex-direction:column;gap:2px;margin:8px 0 0;padding:0;list-style:none}
+.updl li{display:flex;gap:8px;align-items:baseline;padding:6px 2px;border-top:1px solid var(--line);font-size:13.5px}
+.updl li:first-child{border-top:0}
+.updl li a{font-weight:600;color:var(--ink)}
+.updl li .meta{margin-left:auto;text-align:right}
 .pchip{display:inline-flex;align-items:center;gap:7px;min-height:30px;padding:0 12px 0 4px;border-radius:999px;border:1px solid var(--line2);background:var(--card2);color:var(--ink2);font-size:13px;font-weight:600;cursor:pointer;max-width:100%}
 .pchip img,.pchip .pav{flex:none;width:22px;height:22px;border-radius:50%;object-fit:cover;display:grid;place-items:center;background:var(--sunk2);font-size:11px;color:var(--ink3)}
 .pchip span{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
@@ -919,6 +931,7 @@ const ss = {get: k => { try { return sessionStorage.getItem(k) || ''; } catch (e
 const KIND = {card: '카드', module: '모듈', preset: '프리셋', lore: '로어북', plugin: '플러그인', images: '그림', regex: '정규식', memo: '메모', etc: '기타'};
 const KIND_EXT = {card: 'CARD', module: 'RISUM', preset: 'RISUP', lore: 'LORE', plugin: 'JS', images: 'IMG', regex: 'REGEX', memo: 'TXT', etc: 'FILE'};
 const ICON = {
+  bell: '<path d="M6 16V11a6 6 0 0 1 12 0v5l1.5 2h-15z"/><path d="M10 20.5a2 2 0 0 0 4 0"/>',
   home: '<path d="M4 11l8-7 8 7v9h-5v-6H9v6H4z"/>',
   all: '<path d="M4 5h4v14H4zM10 5h4v14h-4zM16.5 5.5l3.5.9-3 12.6-3.5-.9z"/>',
   gsm: '<path d="M4 4h7v7H4zM13 4h7v7h-7zM4 13h7v7H4zM13 13h7v7h-7z"/>',
@@ -1108,6 +1121,9 @@ function settingsDialog() {
       <p class="legend">보기</p>
       ${row('theme', 'palette', '테마·글꼴', '이 기기에만 저장돼요', `${h(themeName())} · ${h(fontName)}`)}
       <button type="button" class="setr" role="switch" aria-checked="${introBadge()}" data-sw="ibadge">${ic('info', 20)}<span class="tx"><b>소개글 있음·없음 표시</b><small>서재 카드 왼쪽 위 · 이 기기에만 저장돼요</small></span><span class="v"><i class="swt"></i></span></button>
+      <p class="legend">업데이트 알림</p>
+      <button type="button" class="setr" role="switch" aria-checked="${!!st.upd_on}" data-sw="upd">${ic('bell', 20)}<span class="tx"><b>업데이트 알림</b><small>랠름·프로톤 폴더 링크를 하루 한 번 확인해서 '업데이트?'로 알려 줘요</small></span><span class="v"><i class="swt"></i></span></button>
+      ${st.upd_on ? row('upd', 'info', '확인 상황 · 지금 확인', '어느 봇을 어디서 보는지, 마지막으로 본 때', st.upd ? `업데이트? ${st.upd}` : '') : ''}
       <p class="legend">이름표</p>
       ${row('statuses', 'star', '봇 상태', '하는 중 · 찜 · 끝 같은 서재 위 칸', `${st.statuses.length}개`)}
       ${row('itypes', 'box', '자료 종류', '자료함 위 칸', `${st.itypes.length}개`)}
@@ -1117,7 +1133,7 @@ function settingsDialog() {
       ${row('export', 'dl', '내보내기 · 들이기', '서재를 압축 파일 하나로 받기 · 받아 둔 파일 다시 들이기', '')}
       ${row('lock', 'lock', '잠금', '비밀번호를 언제 물을지', LOCK[(S.auth || {}).mode] || LOCK.off)}
     </div></div>`, 'narrow');
-  const open = {theme: themeDialog, lock: lockDialog, export: exportDialog,
+  const open = {theme: themeDialog, lock: lockDialog, export: exportDialog, upd: updDialog,
     statuses: () => labelDialog('statuses', route), itypes: () => labelDialog('itypes', route), stypes: () => labelDialog('stypes', route), ptypes: () => labelDialog('ptypes', route)};
   $$('.setr[data-s]', m).forEach(b => b.onclick = () => { m.close(); open[b.dataset.s](); });
   $('[data-sw=ibadge]', m).onclick = e => {
@@ -1126,8 +1142,104 @@ function settingsDialog() {
     e.currentTarget.setAttribute('aria-checked', on);
     if (/^#\/(all|f\/)/.test(location.hash)) route();  // 서재 화면이면 바로 다시 그림
   };
+  $('[data-sw=upd]', m).onclick = async e => {
+    const b = e.currentTarget, on = b.getAttribute('aria-checked') !== 'true';
+    b.disabled = true;
+    try {
+      await api('PUT', '/api/updates', {on});
+      await loadState();
+      m.close();
+      if (on) { toast('업데이트 알림을 켰어요 — 랠름·프로톤 폴더를 확인하는 중이에요'); protonCheck(true); updWatch(); }
+      else toast('업데이트 알림을 껐어요');
+      route();
+    } catch (x) { fail(x); b.disabled = false; }
+  };
 }
 function introBadge() { try { return localStorage.getItem('bs-ibadge') === '1'; } catch (e) { return false; } }
+
+// ---- 업데이트 알림 (설정에서 켬): 랠름은 서버가 매일, 프로톤 폴더는 여기(브라우저)서 열 때 하루 한 번 ----
+const updOn = () => !!(S.state && S.state.upd_on);
+let PCHK = null;  // 프로톤 확인 진행 {i, n}
+async function protonCheck(force) {
+  if (PCHK) return;
+  let info;
+  try { info = await api('GET', '/api/updates'); } catch (e) { return; }
+  if (!info.on) return;
+  if (!force && info.proton_at && Date.now() - Date.parse(info.proton_at) < 20 * 3600e3) return;
+  const list = info.sources.filter(x => x.kind === 'proton' && !x.single);
+  PCHK = {i: 0, n: list.length};
+  try {
+    for (const x of list) {
+      PCHK.i++;
+      drawUpdDialog();
+      let body;
+      try {
+        const fs = await protonList(x.url, '');
+        body = {id: x.id, root: fs.root || 'folder', files: fs.map(f => [f.path, f.size])};
+      } catch (e) { body = {id: x.id, err: /no longer available|not found/i.test(e.message) ? '프로톤에서 지워진 링크예요' : e.message}; }
+      await api('POST', '/api/updates/observe', body).catch(() => {});
+      await new Promise(r => setTimeout(r, 1500));
+    }
+    await api('POST', '/api/updates/proton_done', {}).catch(() => {});
+  } finally { PCHK = null; }
+  updRefresh();
+}
+// 랠름 확인(서버)이 도는 동안 몇 초마다 물어보고, 끝나면 화면 고침
+async function updWatch() {
+  for (let i = 0; i < 120; i++) {
+    await new Promise(r => setTimeout(r, 3000));
+    let info;
+    try { info = await api('GET', '/api/updates'); } catch (e) { return; }
+    UPDI = info; drawUpdDialog();
+    if (!info.running) break;
+  }
+  updRefresh();
+}
+// 확인이 끝나면: 숫자 다시 받고, 서재·첫 화면이면 다시 그림 (글을 쓰는 중이면 건드리지 않음)
+async function updRefresh() {
+  const before = S.state && S.state.upd;
+  await loadState().catch(() => {});
+  drawUpdDialog();
+  const typing = document.activeElement && /INPUT|TEXTAREA/.test(document.activeElement.tagName) || document.activeElement && document.activeElement.isContentEditable;
+  if (!typing && !document.querySelector('.dim') && /^#\/(all|f\/\d+)?$/.test(location.hash || '#/')) route();
+  if (S.state.upd && S.state.upd !== before) toast(`업데이트? ${S.state.upd}개 — 서재에서 확인해 보세요`);
+}
+let UPDI = null, updDlg = null;
+async function updDialog() {
+  updDlg = modal(`<header><h2>업데이트 알림</h2><span>랠름 · 프로톤 폴더</span>${xBtn}</header>
+    <div class="bd" id="updBody"><p class="hint">불러오는 중…</p></div>
+    <footer><span class="note">짐작이에요 — 아니면 봇 페이지에서 "아니에요"</span><button class="btn" data-close>닫기</button><button class="btn pri" id="updRun">지금 확인</button></footer>`, 'narrow');
+  const m = updDlg;
+  $('#updRun', m).onclick = async () => {
+    $('#updRun', m).disabled = true;
+    try { UPDI = await api('POST', '/api/updates/run', {}); drawUpdDialog(); } catch (e) { fail(e); }
+    protonCheck(true); updWatch();
+  };
+  try { UPDI = await api('GET', '/api/updates'); } catch (e) { fail(e); }
+  drawUpdDialog();
+}
+function drawUpdDialog() {
+  const m = updDlg, i = UPDI;
+  if (!m || !m.isConnected || !i) return;
+  const at = t => t ? dayTime(t).replace(/:\d\d$/, '') : '아직 안 봄';
+  const realm = i.sources.filter(x => x.kind === 'realm'), prot = i.sources.filter(x => x.kind === 'proton');
+  const folders = prot.filter(x => !x.single), single = prot.filter(x => x.single);
+  const changed = i.sources.filter(x => x.changed), errs = i.sources.filter(x => x.err && !x.single);
+  const bots = [...new Map(changed.map(x => [x.bot_id, x])).values()];
+  const busy = [i.running ? (i.msg || '랠름 확인 중') : '', PCHK ? `프로톤 ${PCHK.i}/${PCHK.n}` : ''].filter(Boolean).join(' · ');
+  $('#updBody', m).innerHTML = `
+    <div class="kvs">
+      <p><b>랠름</b> ${realm.length}곳 · 서버가 매일 아침 6시 넘어 한 번 · 마지막 ${at(i.realm_at)}</p>
+      <p><b>프로톤 폴더</b> ${folders.length}곳 · 봇카이브를 열 때 하루 한 번 · 마지막 ${at(i.proton_at)}${single.length ? `<br><span class="hint">단일 파일 링크 ${single.length}곳은 안 봐요 (업데이트하면 보통 새 링크라서)</span>` : ''}</p>
+      ${busy ? `<p class="hint" style="color:var(--acc-text)">${h(busy)}…</p>` : ''}
+    </div>
+    <p class="legend" style="font-size:15px;margin:14px 0 0">업데이트? ${bots.length}</p>
+    ${bots.length ? `<ul class="updl">${bots.map(x => `<li><a href="#/b/${x.bot_id}" data-close>${h(x.bot)}</a><span class="meta">${changed.filter(c => c.bot_id === x.bot_id).map(c => c.kind === 'realm' ? '랠름' : '프로톤').join(' · ')}</span></li>`).join('')}</ul>`
+      : `<p class="hint">${i.realm_at || i.proton_at ? '지금은 없어요' : '첫 확인이 끝나면 여기 나와요'}</p>`}
+    ${errs.length ? `<details style="margin-top:12px"><summary class="hint">못 본 곳 ${errs.length}</summary><ul class="updl">${errs.map(x => `<li><a href="#/b/${x.bot_id}" data-close>${h(x.bot)}</a><span class="meta">${x.kind === 'realm' ? '랠름' : '프로톤'} · ${h(x.err)}</span></li>`).join('')}</ul></details>` : ''}`;
+  $$('[data-close]', $('#updBody', m)).forEach(a => a.addEventListener('click', () => m.close()));
+  if ($('#updRun', m)) $('#updRun', m).disabled = !!(i.running || PCHK);
+}
 // ---- 내보내기 · 들이기: 봇카이브 없이도 열리는 폴더로 받고, 받은 압축 파일을 다시 들임 ----
 function exportDialog() {
   const m = modal(`<header><h2>내보내기 · 들이기</h2>${xBtn}</header>
@@ -2558,6 +2670,7 @@ async function viewMain() {
     <div class="mhead"><div class="k">자료 ${st.items} · 그림체 ${st.styles}</div>
       <h1>${h(gr.title)}</h1>
       <p>${playing ? `지금 ${h(STATUS.playing)}인 봇이 ${playing}개 있어요.` : '리스에 다 넣어 두지 않아도, 여기 꽂아 두면 잊지 않아요.'}</p></div>
+    ${st.upd_on && st.upd ? `<a class="inbar" href="#/all" data-updonly>${ic('bell', 22)}<span><b>업데이트? ${st.upd}개</b><small>랠름·프로톤 폴더가 바뀐 봇 — 짐작이라 봇 페이지에서 확인해 주세요</small></span><b class="go">보기 →</b></a>` : ''}
     ${st.inbox ? `<a class="inbar" href="#/inbox">${ic('inbox', 22)}<span><b>정리 전 봇 ${st.inbox}개</b><small>폴더째 들인 봇이 폴더를 기다려요</small></span><b class="go">정리하기 →</b></a>` : ''}
     <div class="mstats" id="mStats">${statTiles(null, bots.length)}</div>
     <div class="mgrid">
@@ -2576,6 +2689,7 @@ async function viewMain() {
     <div class="mfoot"><button class="btn sm ghost" data-act="export">${ic('dl', 16)}내보내기 · 들이기</button><span>봇카이브 없이도 열리는 폴더로 받아 두기 · 받아 둔 파일 다시 들이기</span></div>
   </div>`;
   api('GET', '/api/stats').then(t => { if ($('#mStats')) $('#mStats').innerHTML = statTiles(t); }).catch(() => {});
+  if ($('[data-updonly]')) $('[data-updonly]').onclick = () => sessionStorage.setItem('bs-upd', '1');
 }
 
 // ---- 서재 ----
@@ -2601,10 +2715,11 @@ async function viewHome(folderId) {
   const tagCounts = [...tc.values()].sort((a, b) => b.n - a.n || a.t.localeCompare(b.t, 'ko')).map(x => [x.t, x.n]);
   allTags = tagCounts.map(x => x[0]);
   let tags = tagFilter.get().map(t => t.toLowerCase()).filter(t => tc.has(t));
-  const ib = introBadge();
-  const card = b => `<a class="bc" href="#/b/${b.id}" data-s="${b.status}" data-t="${h(JSON.stringify((b.tags || []).map(t => t.toLowerCase())))}" data-q="${h([b.name, b.creator, ...(b.tags || [])].join(' ').toLowerCase())}">
+  const ib = introBadge(), un = updOn() ? bots.filter(b => b.upd).length : 0;
+  let updOnly = !!un && sessionStorage.getItem('bs-upd') === '1';
+  const card = b => `<a class="bc" href="#/b/${b.id}" data-u="${b.upd ? 1 : ''}" data-s="${b.status}" data-t="${h(JSON.stringify((b.tags || []).map(t => t.toLowerCase())))}" data-q="${h([b.name, b.creator, ...(b.tags || [])].join(' ').toLowerCase())}">
       ${cover(b)}
-      ${ib ? `<span class="ibg${b.has_intro ? '' : ' no'}">${b.has_intro ? '소개글 있음' : '소개글 없음'}</span>` : ''}<span class="st" style="color:${STCOL[b.status]}">${STATUS[b.status]}</span>${b.chats ? `<span class="cc" title="채팅 로그 ${b.chats}개">${ic('chat', 15)}${b.chats}</span>` : ''}</div>
+      ${ib ? `<span class="ibg${b.has_intro ? '' : ' no'}">${b.has_intro ? '소개글 있음' : '소개글 없음'}</span>` : ''}${b.upd ? '<span class="ubg">업데이트?</span>' : ''}<span class="st" style="color:${STCOL[b.status]}">${STATUS[b.status]}</span>${b.chats ? `<span class="cc" title="채팅 로그 ${b.chats}개">${ic('chat', 15)}${b.chats}</span>` : ''}</div>
       <b>${h(b.name)}</b>${b.creator || b.version ? `<span class="who">${[b.creator, b.version].filter(Boolean).map(h).join(' · ')}</span>` : ''}
       <span class="fl">${folderDots(b.folders)}</span></a>`;
   view.innerHTML = `<div class="wrap">
@@ -2615,6 +2730,7 @@ async function viewHome(folderId) {
         <div class="seg" id="stSeg"><button class="pill" data-s="" aria-pressed="${!status}">전체<span class="c">${bots.length}</span></button>
           ${Object.entries(STATUS).map(([k, v]) => `<button class="pill" data-s="${k}" aria-pressed="${status === k}">${v}<span class="c">${counts[k] || 0}</span></button>`).join('')}
           <button class="ib" id="stEdit" aria-label="상태 고치기" title="상태 고치기 · 더하기">${ic('edit', 16)}</button></div>
+        ${un ? `<button class="pill" id="updF" aria-pressed="${updOnly}" title="랠름·프로톤 폴더가 바뀐 봇만">${ic('bell', 14)}업데이트?<span class="c">${un}</span></button>` : ''}
         <label class="search">${ic('search', 16)}<input id="q" placeholder="이름·만든 사람·태그 찾기" autocomplete="off"></label>
         <select class="sortsel" id="bSort" aria-label="정렬">${Object.entries(BSORT).map(([k, [v]]) => `<option value="${k}"${k === bsort ? ' selected' : ''}>${v}</option>`).join('')}</select>
         <label class="gsize" title="카드 크기">${ic('gsm', 14)}<input type="range" id="gSize" min="0" max="${GSIZE.length - 1}" step="1" value="${gsize}" aria-label="카드 크기">${ic('glg', 16)}</label>
@@ -2629,10 +2745,11 @@ async function viewHome(folderId) {
   const filter = () => {
     const q = ($('#q') ? $('#q').value : '').trim().toLowerCase();
     let n = 0;
-    $$('#grid .bc').forEach(c => { const ct = JSON.parse(c.dataset.t || '[]'); const ok = (!status || c.dataset.s === status) && (!q || c.dataset.q.includes(q)) && tags.every(t => ct.includes(t)); c.hidden = !ok; n += ok; });
+    $$('#grid .bc').forEach(c => { const ct = JSON.parse(c.dataset.t || '[]'); const ok = (!status || c.dataset.s === status) && (!updOnly || c.dataset.u) && (!q || c.dataset.q.includes(q)) && tags.every(t => ct.includes(t)); c.hidden = !ok; n += ok; });
     if ($('#noHit')) $('#noHit').hidden = n > 0;
   };
   if ($('#stEdit')) $('#stEdit').onclick = () => statusDialog(route);
+  if ($('#updF')) $('#updF').onclick = e => { updOnly = !updOnly; sessionStorage.setItem('bs-upd', updOnly ? '1' : ''); e.currentTarget.setAttribute('aria-pressed', updOnly); filter(); };
   $$('#stSeg .pill').forEach(b => b.onclick = () => { status = b.dataset.s; sessionStorage.setItem('bs-status', status); $$('#stSeg .pill').forEach(x => x.setAttribute('aria-pressed', x === b)); filter(); });
   if ($('#q')) $('#q').addEventListener('input', filter);
   const syncTags = () => { tagFilter.set(tags); $$('#tagBar [data-tag]').forEach(x => x.setAttribute('aria-pressed', tags.includes(x.dataset.tag.toLowerCase()))); if ($('#tagClear')) $('#tagClear').hidden = !tags.length; filter(); };
@@ -2696,6 +2813,7 @@ function drawBot(tab) {
           <button class="ib" id="bStEdit" aria-label="상태 고치기" title="상태 고치기 · 더하기">${ic('edit', 16)}</button></div>`}
 </div>
         <div class="row btags" id="bTags"></div>
+        ${b.upd && b.upd.length ? updBar(b) : ''}
         ${b.inbox ? `<div class="row binb">${ic('inbox', 16)}<span>정리 전 — 폴더를 넣으면 정리 끝으로 봐요</span><button class="btn sm" id="bInDone">정리 끝</button><a class="btn sm ghost" href="#/inbox">정리 전 모아 보기</a></div>` : ''}
         <div class="row" style="margin-top:18px">
           ${item ? (mainF ? `<a class="btn sm pri" href="/f/${mainF.file}">${ic('dl', 16)}파일 내려받기</a>` : `<a class="btn sm" href="#/b/${b.id}/files" data-rep>${ic('dl', 16)}파일 올리기</a>`)
@@ -2716,6 +2834,7 @@ function drawBot(tab) {
     </nav>
     <div class="cols"><div id="tabBody" style="min-width:0"></div><aside id="aside"></aside></div>
   </div>`;
+  bindUpdBar();
   $('#bFolders').onclick = () => {
     const chosen = new Set(b.folders);
     const m = modal(`<header><h2>폴더 바꾸기</h2><span>${h(b.name)}</span>${xBtn}</header><div class="bd"><div class="ftiles" id="mf"></div></div>
@@ -3601,13 +3720,44 @@ async function uploadSorted(list, params, onEach) {
     t.remove(); toast(`${list.length}개 올렸어요`);
   } catch (e) { t.remove(); fail(e); }
 }
-// 새 버전 만들기 / 버전 고치기
-function verDialog(v) {
+// 업데이트 알림 줄: 무엇이 달라졌는지 + [소개글 열기] [게시글로 업데이트] [랠름만 받기] [아니에요]
+function updIntroUrl(b) {
+  for (const v of b.versions) for (const i of [...v.intros].reverse()) if (/^https:\/\/arca\.live\//.test(i.url || '')) return i.url;
+  const l = b.links.find(x => /^https:\/\/arca\.live\//.test(x.url || ''));
+  return l ? l.url : '';
+}
+const updDelta = d => `${d > 0 ? '+' : '−'}${Math.abs(d) < 1000 ? Math.abs(d).toLocaleString() + '바이트' : size(Math.abs(d))}`;
+function updBar(b) {
+  const lines = b.upd.map(u => u.kind === 'realm'
+    ? `랠름 카드 크기가 달라요 — ${u.old ? size(u.old) : '?'} → ${u.size ? size(u.size) : '?'}${u.old && u.size ? ` (${updDelta(u.size - u.old)})` : ''}`
+    : `프로톤 폴더에 새 파일 ${u.n}개 — ${u.new.slice(0, 3).map(x => h(x[0].split('/').pop())).join(', ')}${u.n > 3 ? ' …' : ''}`);
+  const at = b.upd.map(u => u.seen_at).filter(Boolean).sort().pop();
+  const intro = updIntroUrl(b), realm = b.upd.find(u => u.kind === 'realm');
+  return `<div class="updb" id="updBar">${ic('bell', 20)}<div class="tx"><b>업데이트가 있을지도 몰라요</b>${lines.map(x => `<span>${x}</span>`).join('')}${at ? `<span class="meta">${dayTime(at).replace(/:\d\d$/, '')} 확인</span>` : ''}</div>
+    <div class="acts">${intro ? `<a class="btn sm" href="${h(intro)}" target="_blank" rel="noopener">${ic('link', 16)}소개글 열기</a>` : ''}
+      <button class="btn sm pri" data-u="arca">게시글로 업데이트</button>
+      ${realm ? `<button class="btn sm" data-u="realm" data-url="${h(realm.url)}">${ic('dl', 16)}랠름만 받기</button>` : ''}
+      <button class="btn sm ghost" data-u="no">아니에요</button></div></div>`;
+}
+function bindUpdBar() {
+  const bar = $('#updBar');
+  if (!bar) return;
+  $('[data-u=arca]', bar).onclick = () => arcaUpdate();
+  if ($('[data-u=realm]', bar)) $('[data-u=realm]', bar).onclick = e => verDialog(null, {realm: e.currentTarget.dataset.url});
+  $('[data-u=no]', bar).onclick = async () => {
+    try { const d = await api('POST', '/api/updates/dismiss', {bot_id: B.id}); B = d.bot; S.state = d.state; renderSide(); bar.remove(); toast('알겠어요 — 다음에 또 바뀌면 알려 드릴게요'); } catch (e) { fail(e); }
+  };
+}
+// 새 버전 만들기 / 버전 고치기 (opt.realm: 업데이트 알림의 '랠름만 받기' — 바로 받고, 지금 버전 모듈도 이어 쓰기)
+function verDialog(v, opt = {}) {
   let picked = [];
+  const cv0 = curVer(), carry = !v && opt.realm && cv0 ? verFiles(cv0.id).filter(f => f.kind === 'module') : [];
+  let carryOn = carry.length > 0;
   const m = modal(`<header><h2>${v ? '버전 고치기' : '새 버전 올리기'}</h2><span>${h(B.name)}</span>${xBtn}</header>
     <div class="bd">
       ${v ? '' : `<div class="drop" id="vDrop" tabindex="0" role="button"><span style="color:var(--acc)">${ic('dl', 26, 1.6)}</span><b>이번 업데이트 파일을 한꺼번에 끌어다 놓기</b><span>봇 카드 · 모듈(.risum) · 프리셋 · 그림 묶음 — 카드는 알아서 알아봐요</span></div>
-      <div id="vRealm"></div><div class="vlist" id="vList"></div>`}
+      <div id="vRealm"></div><div class="vlist" id="vList"></div>
+      ${carry.length ? `<label class="tog" id="vModT" style="align-self:flex-start" aria-pressed="true"><i></i>지금 버전의 모듈 ${carry.length}개도 이 버전에 넣기 — 같은 파일을 이어 써서 용량은 그대로</label>` : ''}`}
       <div class="row" style="flex-wrap:nowrap;gap:12px;align-items:flex-start">
         <label class="field" style="flex:2">버전 이름<input class="inp" id="vName" maxlength="40" value="${h(v ? v.name : '')}" placeholder="예: 10월 업데이트 · 50명"></label>
         <label class="field" style="flex:1">나온 때<input class="inp" id="vRel" maxlength="20" value="${h(v ? v.released : '')}" placeholder="예: 2026. 10."></label></div>
@@ -3637,6 +3787,8 @@ function verDialog(v) {
       await add([f]);
       if (!B.links.some(l => /realm\.risuai\.net\/character\//.test(l.url))) await api('POST', '/api/links', {bot_id: B.id, url, title: '랠름', note: '랠름에서 받음'}).catch(() => {});
     });
+    if ($('#vModT', m)) $('#vModT', m).onclick = e => { carryOn = !carryOn; e.currentTarget.setAttribute('aria-pressed', carryOn); };
+    if (opt.realm) { $('#vRealm input', m).value = opt.realm; $('#vRealm button', m).click(); }
   }
   $('[data-ok]', m).onclick = async () => {
     const btn = $('[data-ok]', m); btn.disabled = true;
@@ -3648,6 +3800,7 @@ function verDialog(v) {
       m.close();
       if (c && !B.cover && c.card.cover) await saveBot({cover: c.card.cover}).catch(() => {});
       if (picked.length) await uploadSorted(picked, {bot: B.id, version: d.id});
+      if (carryOn) for (const f of carry) await api('POST', `/api/files/${f.id}/link`, {version_id: d.id});
       await loadState(); await viewBot(B.id, 'files');
     } catch (e) { fail(e); btn.disabled = false; }
   };
@@ -5643,7 +5796,7 @@ async function route() {
   }
 }
 window.addEventListener('hashchange', route);
-loadState().then(route).catch(e => { if (e.login) return; $('#view').innerHTML = `<div class="wrap"><div class="empty"><h3>서버에 연결하지 못했어요</h3><p>${h(e.message)}</p></div></div>`; });
+loadState().then(st => { setTimeout(() => { if (updOn()) protonCheck(false); }, 4000); return route(); }).catch(e => { if (e.login) return; $('#view').innerHTML = `<div class="wrap"><div class="empty"><h3>서버에 연결하지 못했어요</h3><p>${h(e.message)}</p></div></div>`; });
 </script>
 </body>
 </html>

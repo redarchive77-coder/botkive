@@ -64,6 +64,13 @@ API (JSON):
   GET    /api/stats                      홈 숫자: 봇 수·상태별, 지금 버전 로어북 토큰·항목, 채팅 로그 토큰, 지금 버전 에셋 수 (토큰은 어림값)
   GET    /api/auth   PUT /api/auth {mode, current, password}   POST /api/auth/login {password}   POST /api/auth/logout
   PUT    /api/marks                      {chat_id, idx, on, memo, image, drop_image} 장면 표시
+  GET    /api/updates                    업데이트 알림 {on, realm_at, proton_at, running, msg, sources: [확인할 곳]} (설정에서 켜야 돎)
+  PUT    /api/updates {on}               켜기·끄기 (켜면 바로 한 번 확인)   POST /api/updates/run  랠름 지금 확인
+  POST   /api/updates/observe {id, root: folder|file, files: [[경로, 크기]] | err}   브라우저가 본 프로톤 폴더 목록
+  POST   /api/updates/proton_done        프로톤 확인 끝난 시각   POST /api/updates/dismiss {bot_id}  "아니에요" — 지금 본 것을 새 기준으로
+  POST   /api/files/<id>/link {version_id}   같은 봇의 다른 버전에 그 파일도 넣기 (하드링크 — 용량 그대로, 안 되면 복사)
+         업데이트 알림 = 랠름 링크는 서버가 매일 06시 넘어 한 번 카드 크기만 보고(받지 않음), 프로톤 폴더 링크는 브라우저가 열 때 하루 한 번 목록만 봄.
+         가진 파일 크기와 다르거나 폴더에 새 파일이 생기면 그 봇에 '업데이트?' (짐작이라 '아니에요'로 지울 수 있음)
   GET    /api/health
   GET    /m/<그림>   GET /f/<파일>?dl=<이름>
 """
@@ -203,6 +210,9 @@ CREATE TABLE IF NOT EXISTS intros (
   id INTEGER PRIMARY KEY AUTOINCREMENT, version_id INTEGER REFERENCES versions(id) ON DELETE CASCADE,
   title TEXT DEFAULT '', html TEXT DEFAULT '', url TEXT DEFAULT '', author TEXT DEFAULT '', at TEXT, sort INTEGER DEFAULT 0);
 CREATE INDEX IF NOT EXISTS intros_ver ON intros(version_id);
+CREATE TABLE IF NOT EXISTS upd_src (id INTEGER PRIMARY KEY AUTOINCREMENT, bot_id INTEGER REFERENCES bots(id) ON DELETE CASCADE,
+  kind TEXT NOT NULL, url TEXT NOT NULL, base TEXT, seen TEXT, seen_at TEXT, err TEXT DEFAULT '', changed INTEGER DEFAULT 0, single INTEGER DEFAULT 0,
+  UNIQUE(bot_id, kind, url));
 CREATE TABLE IF NOT EXISTS articles (id INTEGER PRIMARY KEY AUTOINCREMENT, owner TEXT NOT NULL, owner_id INTEGER NOT NULL,
   title TEXT DEFAULT '', html TEXT DEFAULT '', url TEXT DEFAULT '', author TEXT DEFAULT '', at TEXT, sort INTEGER DEFAULT 0);
 CREATE INDEX IF NOT EXISTS articles_owner ON articles(owner, owner_id);
@@ -2077,7 +2087,8 @@ def bot_summaries(folder=None, items=False):
                (EXISTS(SELECT 1 FROM intros i JOIN versions v ON v.id=i.version_id WHERE v.bot_id=b.id)
                 OR TRIM(COALESCE(b.basic, '')) != ''
                 OR EXISTS(SELECT 1 FROM versions v WHERE v.bot_id=b.id AND TRIM(COALESCE(v.basic, '')) != '')) AS has_intro,
-               (SELECT name FROM versions v WHERE v.bot_id=b.id AND v.current=1) AS version
+               (SELECT name FROM versions v WHERE v.bot_id=b.id AND v.current=1) AS version,
+               EXISTS(SELECT 1 FROM upd_src u WHERE u.bot_id=b.id AND u.changed=1) AS upd
              FROM bots b WHERE """ + ("COALESCE(b.itype, '') != ''" if items else "COALESCE(b.itype, '') = ''")
     args = ()
     if folder:
@@ -2085,8 +2096,10 @@ def bot_summaries(folder=None, items=False):
         args = (folder,)
     rows = db.q(sql + " ORDER BY COALESCE(b.opened, b.updated) DESC", args)
     fm = folders_of([r["id"] for r in rows])
+    on = upd_on()
     for r in rows:
         r["folders"] = fm.get(r["id"], [])
+        r["upd"] = on and bool(r["upd"])
         r["has_intro"] = bool(r["has_intro"])
         r["inbox"] = bool(r["inbox"])
         r["tags"] = tags_of(r["tags"])
@@ -2118,6 +2131,7 @@ def bot_detail(id):
         b["rx"] = {}
     p = db.q("SELECT id, name, label, group_id, image FROM personas WHERE id=?", (b["persona_id"],)) if b.get("persona_id") else []
     b["persona"] = p[0] if p else None
+    b["upd"] = upd_detail(id) if upd_on() else []
     return b
 
 
@@ -2162,6 +2176,156 @@ def new_version(bot_id, name="", note="", released="", info=None, current=True):
     if current or not db.q("SELECT 1 FROM versions WHERE bot_id=? AND current=1", (bot_id,)):
         set_current(vid)
     return vid
+
+
+# ---- 업데이트 알림 (설정에서 켬) ----
+# 확인할 곳 = 봇 링크 중 랠름 캐릭터 · 프로톤 공유 링크. base = 기준(마지막으로 맞다고 본 것), seen = 마지막에 본 것.
+# 랠름: 카드를 받으러 가서 크기만 보고 끊음 — 봇의 어떤 파일과도 크기가 다르면 '업데이트?'.
+# 프로톤: 브라우저가 폴더 목록(경로·크기)을 보내 옴 — 처음 본 목록이 기준, 그 뒤 새 파일이 생겼는데 가진 파일 크기와 다르면 '업데이트?'. 단일 파일 링크는 안 봄.
+PROTON_LINK = re.compile(r"https://drive\.proton\.me/urls/\w+#\S+", re.I)
+UPD_HOUR = 6
+_upd = {"running": False, "msg": ""}
+_upd_lock = threading.Lock()
+
+
+def upd_on():
+    return setting("upd_on") == "1"
+
+
+def upd_sync():
+    """봇 링크 → 확인할 곳 (링크를 지우면 같이 빠짐)."""
+    want = set()
+    for l in db.q("SELECT bot_id, url FROM links WHERE bot_id IS NOT NULL AND (url LIKE '%realm.risuai.net/character/%' OR url LIKE '%drive.proton.me/urls/%')"):
+        u = (l["url"] or "").strip()
+        m = REALM_RE.search(u)
+        if m:
+            want.add((l["bot_id"], "realm", f"https://realm.risuai.net/character/{m.group(1).lower()}"))
+        elif PROTON_LINK.fullmatch(u):
+            want.add((l["bot_id"], "proton", u))
+    have = {(r["bot_id"], r["kind"], r["url"]): r["id"] for r in db.q("SELECT id, bot_id, kind, url FROM upd_src")}
+    for k in want - have.keys():
+        db.x("INSERT OR IGNORE INTO upd_src(bot_id, kind, url) VALUES (?,?,?)", k)
+    for k in have.keys() - want:
+        db.x("DELETE FROM upd_src WHERE id=?", (have[k],))
+
+
+def _sig(v):
+    try:
+        return json.loads(v) if v else None
+    except ValueError:
+        return None
+
+
+def upd_eval(bid):
+    """봇 하나의 확인할 곳마다 '업데이트?' 다시 판단 (바깥에 묻지 않고 저장된 것만으로 — 파일을 올린 뒤에도 부름)."""
+    sizes = {r["size"] for r in db.q("SELECT size FROM files WHERE bot_id=?", (bid,))}
+    for u in db.q("SELECT * FROM upd_src WHERE bot_id=?", (bid,)):
+        seen, base = _sig(u["seen"]), _sig(u["base"])
+        changed, nb = 0, base
+        if seen and not u["single"]:
+            if u["kind"] == "realm":
+                if seen.get("size") in sizes or (base and base.get("size") == seen.get("size")):
+                    nb = seen
+                else:
+                    changed = 1
+            elif base is None:
+                nb = seen  # 처음 본 폴더 목록은 기준으로만
+            else:
+                new = {tuple(x) for x in seen.get("files", [])} - {tuple(x) for x in base.get("files", [])}
+                if new and not all(x[1] in sizes for x in new):
+                    changed = 1
+                else:  # 새 파일이 없거나(지워지기만) 이미 가진 파일이면 그게 새 기준
+                    nb = seen
+        db.x("UPDATE upd_src SET changed=?, base=? WHERE id=?", (changed, json.dumps(nb, ensure_ascii=False) if nb is not None else None, u["id"]))
+
+
+def realm_probe(uid):
+    """랠름 카드 크기만 — 받으러 가서 머리만 보고 끊음 (charx → png → json, 받기와 같은 순서)."""
+    last = "랠름에서 크기를 못 봤어요"
+    for kind, ext in (("charx-v3", "charx"), ("png-v3", "png"), ("json-v3", "json")):
+        req = urllib.request.Request(f"https://realm.risuai.net/api/v1/download/{kind}/{uid}?non_commercial=true", headers={"User-Agent": UA})
+        try:
+            r = urllib.request.urlopen(req, timeout=30)
+        except urllib.error.HTTPError as e:
+            if e.code == 404:
+                raise ValueError("랠름에 없어요 (지워졌거나 비공개)")
+            last = f"랠름이 막았어요 ({e.code})"
+            continue
+        with r:
+            n = int(r.headers.get("Content-Length") or 0)
+        if n:
+            return {"size": n, "ext": ext}
+    raise ValueError(last)
+
+
+def upd_run_realm():
+    """랠름 확인을 뒤에서 (이미 도는 중이면 False)."""
+    with _upd_lock:
+        if _upd["running"]:
+            return False
+        _upd["running"] = True
+
+    def go():
+        try:
+            upd_sync()
+            rows = db.q("SELECT * FROM upd_src WHERE kind='realm' ORDER BY id")
+            for i, u in enumerate(rows):
+                _upd["msg"] = f"랠름 {i + 1}/{len(rows)}"
+                try:
+                    sig = realm_probe(u["url"].rsplit("/", 1)[1])
+                    db.x("UPDATE upd_src SET seen=?, seen_at=?, err='' WHERE id=?", (json.dumps(sig), now(), u["id"]))
+                except (ValueError, urllib.error.URLError, OSError) as e:
+                    db.x("UPDATE upd_src SET err=?, seen_at=? WHERE id=?", (str(e)[:200], now(), u["id"]))
+                upd_eval(u["bot_id"])
+                time.sleep(1)
+            set_setting("upd_realm_at", now())
+        except Exception as e:
+            print(f"업데이트 확인 오류: {e!r}", flush=True)
+        finally:
+            _upd["running"], _upd["msg"] = False, ""
+
+    threading.Thread(target=go, daemon=True).start()
+    return True
+
+
+def upd_info():
+    upd_sync()
+    rows = db.q("SELECT u.id, u.bot_id, b.name AS bot, u.kind, u.url, u.changed, u.err, u.seen_at, u.single FROM upd_src u JOIN bots b ON b.id=u.bot_id ORDER BY b.name, u.kind")
+    return {"on": upd_on(), "realm_at": setting("upd_realm_at"), "proton_at": setting("upd_proton_at"),
+            "running": _upd["running"], "msg": _upd["msg"], "sources": rows}
+
+
+def upd_detail(bid):
+    """봇 페이지 알림 줄: '업데이트?'인 곳마다 무엇이 달라졌는지."""
+    out = []
+    for u in db.q("SELECT * FROM upd_src WHERE bot_id=? AND changed=1 ORDER BY kind", (bid,)):
+        seen, base = _sig(u["seen"]) or {}, _sig(u["base"]) or {}
+        d = {"id": u["id"], "kind": u["kind"], "url": u["url"], "seen_at": u["seen_at"]}
+        if u["kind"] == "realm":
+            old = base.get("size")
+            if not old:
+                c = db.q("""SELECT f.size FROM files f JOIN versions v ON v.id=f.version_id
+                            WHERE v.bot_id=? AND v.current=1 AND f.kind='card' ORDER BY f.id DESC LIMIT 1""", (bid,))
+                old = c[0]["size"] if c else None
+            d.update(size=seen.get("size"), old=old)
+        else:
+            had = {tuple(x) for x in base.get("files", [])}
+            new = [x for x in seen.get("files", []) if tuple(x) not in had]
+            d.update(new=new[:12], n=len(new))
+        out.append(d)
+    return out
+
+
+def upd_loop():
+    """설정에서 켰으면 매일 06시 넘어 랠름을 한 번 확인 (프로톤은 브라우저가 열 때)."""
+    while True:
+        time.sleep(300)
+        try:
+            t = datetime.now(KST)
+            if upd_on() and t.hour >= UPD_HOUR and setting("upd_realm_at")[:10] != t.date().isoformat():
+                upd_run_realm()
+        except Exception as e:
+            print(f"업데이트 확인 오류: {e!r}", flush=True)
 
 
 REALM_RE = re.compile(r"(?:https?://)?realm\.risuai\.net/character/([0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12})", re.I)
@@ -2551,6 +2715,8 @@ def state():
         "inbox": db.q("SELECT COUNT(*) AS n FROM bots WHERE inbox=1")[0]["n"],
         "chats": db.q("SELECT COUNT(*) AS n FROM chats")[0]["n"],
         "loose": db.q("SELECT COUNT(*) AS n FROM files WHERE bot_id IS NULL")[0]["n"],
+        "upd_on": upd_on(),
+        "upd": db.q("SELECT COUNT(DISTINCT bot_id) AS n FROM upd_src WHERE changed=1")[0]["n"] if upd_on() else 0,
         "colors": sorted(COLORS),
     }
 
@@ -2987,6 +3153,8 @@ class Handler(BaseHTTPRequestHandler):
                 return self.send(200, {"ok": True, "bots": db.q("SELECT COUNT(*) AS n FROM bots")[0]["n"], "chats": db.q("SELECT COUNT(*) AS n FROM chats")[0]["n"]})
             if p == ["stats"]:
                 return self.send(200, lib_stats())
+            if p == ["updates"]:
+                return self.send(200, upd_info())
             if p == ["state"]:
                 return self.send(200, state())
             if p == ["bots"]:
@@ -3104,6 +3272,10 @@ class Handler(BaseHTTPRequestHandler):
                 return
             if p == ["proton"]:
                 return self.relay_proton(d)
+            if p and p[0] == "updates" and len(p) == 2:
+                return self.post_updates(p[1], d)
+            if p and len(p) == 3 and p[0] == "files" and p[1].isdigit() and p[2] == "link":
+                return self.link_file(int(p[1]), d.get("version_id"))
             if p == ["articles"]:  # {owner: pgroup|style, owner_id, article_id?, html, title, url, author} 붙여넣은 아카 글
                 owner, oid, aid = d.get("owner"), d.get("owner_id"), d.get("article_id")
                 table = ARTICLE_OWNERS.get(owner)
@@ -3356,6 +3528,14 @@ class Handler(BaseHTTPRequestHandler):
             p = parts[1:] if parts[:1] == ["api"] else None
             if p == ["upload"]:
                 return self.put_upload(params)
+            if p == ["updates"]:
+                on = bool(self.body().get("on"))
+                set_setting("upd_on", "1" if on else "0")
+                if on:
+                    for r in db.q("SELECT DISTINCT bot_id FROM upd_src"):
+                        upd_eval(r["bot_id"])
+                    upd_run_realm()
+                return self.send(200, upd_info())
             if p and len(p) == 2 and p[0] == "import":
                 return self.put_import(p[1], params)
             if p and len(p) == 3 and p[0] == "pgroups" and p[1].isdigit() and p[2] == "files":
@@ -3756,6 +3936,63 @@ class Handler(BaseHTTPRequestHandler):
         fid = add_pfile(gid, pid, tmp, name, n, params.get("kind", ""))
         return self.send(200, {"ok": True, "id": fid, "files": pfile_rows(gid)})
 
+    def post_updates(self, what, d):
+        if what == "run":
+            upd_run_realm()
+            return self.send(200, upd_info())
+        if what == "proton_done":
+            set_setting("upd_proton_at", now())
+            return self.send(200, {"ok": True})
+        if what == "dismiss":  # "아니에요" — 지금 본 것을 새 기준으로
+            bid = d.get("bot_id")
+            if not isinstance(bid, int):
+                return self.send(400, {"error": "봇이 없어요"})
+            db.x("UPDATE upd_src SET base=seen, changed=0 WHERE bot_id=? AND seen IS NOT NULL", (bid,))
+            return self.send(200, {"ok": True, "bot": bot_detail(bid), "state": state()})
+        if what == "observe":  # 브라우저가 본 프로톤 폴더 목록
+            u = db.q("SELECT * FROM upd_src WHERE id=? AND kind='proton'", (d.get("id"),)) if isinstance(d.get("id"), int) else []
+            if not u:
+                return self.send(404, {"error": "확인할 곳이 없어요"})
+            u = u[0]
+            if d.get("err"):
+                db.x("UPDATE upd_src SET err=?, seen_at=? WHERE id=?", (str(d["err"])[:200], now(), u["id"]))
+            elif d.get("root") == "file":
+                db.x("UPDATE upd_src SET single=1, changed=0, err='', seen_at=? WHERE id=?", (now(), u["id"]))
+            else:
+                files = []
+                for x in (d.get("files") or [])[:400]:
+                    if isinstance(x, list) and len(x) == 2 and isinstance(x[1], int):
+                        files.append([str(x[0])[:300], x[1]])
+                sig = json.dumps({"files": sorted(files)}, ensure_ascii=False)
+                db.x("UPDATE upd_src SET seen=?, seen_at=?, err='', single=0 WHERE id=?", (sig, now(), u["id"]))
+            upd_eval(u["bot_id"])
+            return self.send(200, {"ok": True})
+        return self.send(404, {"error": "없음"})
+
+    def link_file(self, fid, vid):
+        """같은 봇의 다른 버전에도 그 파일 넣기 — 하드링크라 용량이 안 늘고, 한쪽을 지워도 다른 쪽은 남음 (안 되면 복사)."""
+        f = db.q("SELECT * FROM files WHERE id=?", (fid,))
+        if not f or not f[0]["bot_id"]:
+            return self.send(404, {"error": "파일이 없어요"})
+        f = f[0]
+        v = version_of(vid, f["bot_id"]) if isinstance(vid, int) else None
+        if not v:
+            return self.send(404, {"error": "버전이 없어요"})
+        src = DATA / f["path"] if f["path"] else FILES / f["file"]
+        if not src.is_file():
+            return self.send(404, {"error": "원본 파일이 없어요"})
+        fname = secrets.token_hex(12)
+        TMP.mkdir(exist_ok=True)
+        try:
+            os.link(src, TMP / fname)
+        except OSError:
+            shutil.copyfile(src, TMP / fname)
+        nid, _ = db.x("INSERT INTO files(bot_id, shelf_id, version_id, kind, name, file, path, size, note, created) VALUES (?,?,?,?,?,?,?,?,?,?)",
+                      (f["bot_id"], None, v["id"], f["kind"], f["name"], fname, f"tmp/{fname}", f["size"], f["note"] or "", now()))
+        place_file(nid)
+        write_info(f["bot_id"])
+        return self.send(200, {"ok": True, "id": nid})
+
     def put_upload(self, params):
         """파일 원본을 그대로 받아 디스크에 씀 (1MB씩)."""
         self.close_connection = True
@@ -3801,6 +4038,7 @@ class Handler(BaseHTTPRequestHandler):
         if bid:
             db.x("UPDATE bots SET updated=? WHERE id=?", (now(), bid))
             write_info(bid)
+            upd_eval(bid)  # 새 버전을 넣었으면 '업데이트?'가 저절로 꺼짐
         return self.send(200, {"ok": True, "id": fid, "version_id": vid})
 
     def do_DELETE(self):
@@ -4014,5 +4252,6 @@ if __name__ == "__main__":
         print("잠금을 풀었어요 (RESET_AUTH) — 이제 RESET_AUTH 줄을 지우고 다시 켜 주세요", flush=True)
     threading.Thread(target=backup_loop, daemon=True).start()
     threading.Thread(target=info_loop, daemon=True).start()
+    threading.Thread(target=upd_loop, daemon=True).start()
     print(f"봇카이브 http://{HOST}:{PORT}", flush=True)
     ThreadingHTTPServer((HOST, PORT), Handler).serve_forever()
