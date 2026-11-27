@@ -624,21 +624,6 @@ img.emo{display:block;max-width:min(300px,100%);max-height:380px;width:auto;marg
 @media (max-width:520px){.ucov{grid-template-columns:repeat(2,minmax(0,1fr))}}
 .ud{display:inline-block;width:8px;height:8px;border-radius:50%;margin-left:7px;vertical-align:1px;background:var(--mute)}
 .ud.ok{background:#4CC38A}.ud.err{background:#E5484D}.ud.wait{background:transparent;border:1.5px solid var(--mute)}
-.arcac{display:flex;flex-direction:column;gap:6px;margin-top:8px}
-.arcaw{display:grid;grid-template-columns:1fr 1fr;gap:10px}
-@media (max-width:520px){.arcaw{grid-template-columns:1fr}}
-.arcaw-b{position:relative;display:flex;flex-direction:column;align-items:flex-start;gap:6px;padding:16px;border-radius:16px;border:1px solid var(--line);background:var(--card2);color:var(--ink);text-align:left;cursor:pointer}
-.arcaw-b:hover{border-color:var(--acc)}
-.arcaw-b>svg{color:var(--acc-text)}
-.arcaw-b b{font-size:15.5px}
-.arcaw-b small{font-size:12.5px;color:var(--mute);line-height:1.5}
-.arcaw-b.rec{border-color:var(--acc);background:color-mix(in srgb,var(--acc) 12%,var(--card2))}
-.arcaw-b em{position:absolute;right:12px;top:12px;font-style:normal;font-size:11.5px;font-weight:700;padding:2px 8px;border-radius:999px;color:var(--acc-ink);background:var(--acc)}
-.arcab{display:flex;align-items:center;gap:12px;padding:8px 10px;border-radius:12px;border:1px solid var(--line);background:var(--card2);color:var(--ink);text-align:left;cursor:pointer}
-.arcab:hover{border-color:var(--acc)}
-.arcab img,.arcab .ph{width:40px;height:52px;flex:none;border-radius:8px;object-fit:cover;display:grid;place-items:center;font-weight:700;color:#fff}
-.arcab span{display:flex;flex-direction:column;min-width:0}
-.arcab small{font-size:12px;color:var(--mute)}
 .updst{display:flex;flex-wrap:wrap;align-items:center;gap:8px;margin-top:10px;padding-top:10px;border-top:1px solid var(--line);font-size:13px;color:var(--ink3)}
 .updst b{color:var(--ink)}
 .updst .tog{min-height:30px;font-size:12.5px}
@@ -1196,7 +1181,7 @@ function arcaSendDialog() {
       <div class="row" style="justify-content:center;padding:14px 0"><a class="btn pri bmk" id="asBmk" href="${h(sendBookmarklet())}">${ic('link', 16)}봇카이브로</a></div>
       <ul class="hint" style="padding-left:18px;line-height:1.8;margin:0">
         <li>접힌 곳까지 펼쳐서 본문·제목·작성자·주소를 가져와요</li>
-        <li>받으면 먼저 <b>새 봇으로 들이기 / 있는 봇 업데이트</b>를 물어요. 저장해 둔 소개글 주소 · 글 속 랠름 링크 · 작성자와 제목으로 이미 있는 봇을 찾으면 그 봇의 업데이트를, 못 찾으면 새 봇을 추천해요</li>
+        <li>받은 글은 <b>봇 들이기의 아카 탭에 붙여넣은 것과 똑같이</b> 들어가요. 링크에서 받은 뒤 <b>들일 곳</b>에서 새 봇으로 꽂을지, 이미 있는 봇의 새 버전으로 넣을지 골라요 — 저장해 둔 소개글 주소 · 글 속 랠름 링크 · 작성자와 제목으로 이어진 봇을 찾으면 그 봇이 먼저 골라져 있어요</li>
         <li>처음 누를 때 팝업이 막히면, 주소창 오른쪽에서 아카라이브의 팝업을 허용해 주세요</li>
         <li>컴퓨터 브라우저용이에요. 봇카이브 주소(${h(location.origin)})가 바뀌면 북마크를 다시 만들어 주세요</li></ul>
     </div>
@@ -1235,40 +1220,9 @@ addEventListener('message', e => {
 async function arcaArrive(raw) {
   const got = pickArticle(raw);
   if (!got) return toast('아카 글 본문을 못 찾았어요', true);
-  if (S.state === undefined || !S.state) await loadState();
+  if (!S.state) await loadState();
   document.querySelectorAll('.dim').forEach(d => d.close());
-  const realm = [...new Set([...raw.matchAll(/realm\.risuai\.net\/character\/([0-9a-f]{8}-(?:[0-9a-f]{4}-){3}[0-9a-f]{12})/gi)].map(m => m[1].toLowerCase()))];
-  const cands = await api('POST', '/api/arca/match', {url: got.url, author: got.author, title: got.title, realm});
-  const strong = cands.filter(c => c.strong), one = strong.length === 1 ? strong[0] : null, rest = cands.filter(c => c !== one);
-  const botBtn = c => `<button type="button" class="arcab" data-id="${c.id}">${c.cover ? `<img src="/m/${h(c.cover)}" alt="">` : `<span class="ph" style="background:${tint(c.id)}">${h([...(c.name || '?')][0])}</span>`}
-    <span><b>${h(c.name)}</b><small>${h(c.why)}</small></span></button>`;
-  // 첫 안내: 새 봇으로 들이기 / 있는 봇 업데이트 — 맞는 봇을 찾았으면 업데이트 쪽을, 아니면 새 봇 쪽을 추천
-  const m = modal(`<header><h2>아카 글을 받았어요</h2><span>${h(got.title || '아카 글')}${got.author ? ` · ${h(got.author)}` : ''}</span>${xBtn}</header>
-    <div class="bd">
-      <div class="arcaw">
-        <button type="button" class="arcaw-b${one ? '' : ' rec'}" id="arcaNew">${one ? '' : '<em>추천</em>'}${ic('plus', 22)}<b>새 봇으로 들이기</b><small>글 속 링크에서 카드·모듈을 받아 서재에 새로 꽂고, 글은 소개글로</small></button>
-        ${one ? `<button type="button" class="arcaw-b rec" data-id="${one.id}"><em>추천</em>${ic('dl', 22)}<b>${h(one.name)} 업데이트</b><small>${h(one.why)} — 새 버전으로 넣어요</small></button>`
-          : `<button type="button" class="arcaw-b" id="arcaUpd">${ic('dl', 22)}<b>있는 봇 업데이트</b><small>${rest.length ? '아래에서 봇을 골라 주세요' : '아래에서 봇 이름을 찾아 주세요'}</small></button>`}
-      </div>
-      ${rest.length ? `<p class="legend" style="font-size:15px;margin:16px 0 0">${one ? '다른 봇의 업데이트로' : strong.length ? '맞을 것 같은 봇' : '같은 작성자의 봇'}</p><div class="arcac">${rest.map(botBtn).join('')}</div>` : ''}
-      <label class="field" style="margin-top:12px">${rest.length || one ? '다른 봇 찾기' : '업데이트할 봇 찾기'}<input class="inp" id="arcaQ" placeholder="봇 이름" autocomplete="off"></label><div class="arcac" id="arcaHits"></div>
-    </div>
-    <footer><span class="note">고르면 그다음은 지금과 같아요 — 받을 파일 고르기 → 넣기</span><button class="btn" data-close>닫기</button></footer>`, 'narrow');
-  if ($('#arcaUpd', m)) $('#arcaUpd', m).onclick = () => $('#arcaQ', m).focus();
-  const pick = el => el.addEventListener('click', e => { const b = e.target.closest('[data-id]'); if (b) { m.close(); arcaToBot(+b.dataset.id, got); } });
-  pick(m);
-  let all = null;
-  $('#arcaQ', m).oninput = async e => {
-    const q = e.target.value.trim().toLowerCase();
-    all = all || await api('GET', '/api/bots');
-    $('#arcaHits', m).innerHTML = q ? all.filter(b => b.name.toLowerCase().includes(q)).slice(0, 8).map(c => `<button type="button" class="arcab" data-id="${c.id}"><span><b>${h(c.name)}</b><small>${h(c.creator || '')}</small></span></button>`).join('') : '';
-  };
-  $('#arcaNew', m).onclick = () => { m.close(); addBot({tab: 'arca', arca: got}); };
-}
-async function arcaToBot(id, got) {
-  replaceHash(`#/b/${id}/files`);
-  await viewBot(id, 'files');
-  arcaUpdate(got);
+  addBot({tab: 'arca', arca: got});  // 붙여넣은 것과 똑같이 — 새 봇인지 있는 봇의 새 버전인지는 다음 단계 '들일 곳'에서
 }
 
 // ---- 업데이트 알림 (설정에서 켬): 랠름은 서버가 매일, 프로톤 폴더는 여기(브라우저)서 열 때 하루 한 번 ----
@@ -2269,6 +2223,9 @@ async function arcaStep2(m, ctx) {
   const cards = ctx.files.filter(x => x.kind === 'card').sort((a, b) => (a.dir === mainDir ? 0 : 1) - (b.dir === mainDir ? 0 : 1)), top = cards[0] && cards[0].card;
   let cover = top && top.cover || null, status = 'later';
   const chosen = new Set(), bots = ctx.bot ? [ctx.bot] : await api('GET', '/api/bots').catch(() => []);
+  // 이 글과 이어진 봇 (저장한 소개글과 같은 글 · 같은 랠름 링크 · 작성자+제목에 봇 이름) → '들일 곳'에 그 봇의 새 버전을 먼저
+  const realmIds = [...new Set([...(ctx.html || '').matchAll(/realm\.risuai\.net\/character\/([0-9a-f]{8}-(?:[0-9a-f]{4}-){3}[0-9a-f]{12})/gi)].map(x => x[1].toLowerCase()))];
+  const match = ctx.bot ? [] : (await api('POST', '/api/arca/match', {url: ctx.art.url, author: ctx.art.author, title: ctx.art.title, realm: realmIds}).catch(() => [])).filter(c => c.strong && !c.item);
   const name0 = ctx.bot ? ctx.bot.name : top && top.name || ctx.art.title || '';
   // 카드에 버전 이름이 없으면 게시글 날짜로 (날짜를 못 찾으면 오늘)
   const postDay = day(ctx.art.date || new Date().toISOString()), ver0 = top && top.info.version ? 'v' + top.info.version : postDay;
@@ -2314,13 +2271,15 @@ async function arcaStep2(m, ctx) {
     const n = normName($('#arName', m).value), same = n ? bots.filter(b => normName(b.name) === n) : [];
     const sel = $('#arDest', m), was = sel.value;
     if (ctx.bot) { sel.innerHTML = `<option value="${ctx.bot.id}">${h(ctx.bot.name)}에 새 버전으로</option>`; sel.disabled = true; $('#arNew', m).hidden = true; return; }
-    sel.innerHTML = `<option value="new">새 봇으로</option>${same.map(b => `<option value="${b.id}">서재의 ${h(b.name)}에 새 버전으로</option>`).join('')}`;
-    sel.value = same.some(b => String(b.id) === was) ? was : same.length && was !== 'new' ? String(same[0].id) : 'new';
+    const opts = [...match.map(c => [c.id, c.name, c.why]), ...same.filter(b => !match.some(c => c.id === b.id)).map(b => [b.id, b.name, '이름이 같아요'])];
+    sel.innerHTML = `<option value="new">새 봇으로</option>${opts.map(([id, nm, why]) => `<option value="${id}">서재의 ${h(nm)}에 새 버전으로 (${h(why)})</option>`).join('')}`;
+    sel.value = opts.some(o => String(o[0]) === was) ? was : opts.length && was !== 'new' ? String(opts[0][0]) : 'new';
     $('#arNew', m).hidden = sel.value !== 'new';
+    $('#arOk', m).textContent = sel.value === 'new' ? '서재에 꽂기' : '새 버전으로 넣기';
   };
   dests();
   $('#arName', m).addEventListener('change', () => { $('#arDest', m).value = ''; dests(); drawCv(); });
-  $('#arDest', m).onchange = () => { $('#arNew', m).hidden = $('#arDest', m).value !== 'new'; };
+  $('#arDest', m).onchange = () => { const n = $('#arDest', m).value === 'new'; $('#arNew', m).hidden = !n; $('#arOk', m).textContent = n ? '서재에 꽂기' : '새 버전으로 넣기'; };
   folderTiles($('#arFolders', m), chosen);
   $$('#arStatus .pill', m).forEach(b => b.onclick = () => { status = b.dataset.s; $$('#arStatus .pill', m).forEach(x => x.setAttribute('aria-pressed', x === b)); });
   $$('[data-af]', m).forEach(c => c.onchange = () => { ctx.files[+c.dataset.af].on = c.checked; });  // data-f는 폴더 칸이 씀
