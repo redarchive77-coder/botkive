@@ -616,6 +616,17 @@ img.emo{display:block;max-width:min(300px,100%);max-height:380px;width:auto;marg
 .updl li:first-child{border-top:0}
 .updl li a{font-weight:600;color:var(--ink)}
 .updl li .meta{margin-left:auto;text-align:right}
+.ucov{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:6px;margin-top:12px}
+.ucov button{display:flex;flex-direction:column;align-items:flex-start;gap:2px;padding:10px 12px;border-radius:12px;border:1px solid var(--line);background:var(--card2);color:var(--ink);text-align:left;cursor:pointer}
+.ucov button b{font-size:20px;font-family:var(--disp)}
+.ucov button span{font-size:12px;color:var(--mute)}
+.ucov button[aria-pressed=true]{border-color:var(--acc);background:color-mix(in srgb,var(--acc) 12%,var(--card2))}
+@media (max-width:520px){.ucov{grid-template-columns:repeat(2,minmax(0,1fr))}}
+.ud{display:inline-block;width:8px;height:8px;border-radius:50%;margin-left:7px;vertical-align:1px;background:var(--mute)}
+.ud.ok{background:#4CC38A}.ud.err{background:#E5484D}.ud.wait{background:transparent;border:1.5px solid var(--mute)}
+.updst{display:flex;flex-wrap:wrap;align-items:center;gap:8px;margin-top:10px;padding-top:10px;border-top:1px solid var(--line);font-size:13px;color:var(--ink3)}
+.updst b{color:var(--ink)}
+.updst .tog{min-height:30px;font-size:12.5px}
 .pchip{display:inline-flex;align-items:center;gap:7px;min-height:30px;padding:0 12px 0 4px;border-radius:999px;border:1px solid var(--line2);background:var(--card2);color:var(--ink2);font-size:13px;font-weight:600;cursor:pointer;max-width:100%}
 .pchip img,.pchip .pav{flex:none;width:22px;height:22px;border-radius:50%;object-fit:cover;display:grid;place-items:center;background:var(--sunk2);font-size:11px;color:var(--ink3)}
 .pchip span{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
@@ -1228,7 +1239,9 @@ async function updRefresh() {
   if (!typing && !document.querySelector('.dim') && /^#\/(all|f\/\d+)?$/.test(location.hash || '#/')) route();
   if (S.state.upd && S.state.upd !== before) toast(`업데이트? ${S.state.upd}개 — 서재에서 확인해 보세요`);
 }
-let UPDI = null, updDlg = null;
+let UPDI = null, updDlg = null, updCov = '';
+const COV = {ok: ['확인 중', '랠름이나 프로톤 폴더를 제대로 보고 있는 봇'], bad: ['못 봄', '링크는 있는데 못 보는 봇 — 단일 파일 링크뿐이거나, 지워졌거나, 암호가 안 맞거나'],
+  none: ['확인할 곳 없음', '랠름·프로톤 링크가 아예 없는 봇 — 봇 페이지 주요 링크에 넣으면 확인해요'], skip: ['안 봐도 됨', '봇 페이지나 폴더에서 끈 봇 (자작·완결 등)']};
 async function updDialog() {
   updDlg = modal(`<header><h2>업데이트 알림</h2><span>랠름 · 프로톤 폴더</span>${xBtn}</header>
     <div class="bd" id="updBody"><p class="hint">불러오는 중…</p></div>
@@ -1251,17 +1264,22 @@ function drawUpdDialog() {
   const changed = i.sources.filter(x => x.changed), errs = i.sources.filter(x => x.err && !x.single);
   const bots = [...new Map(changed.map(x => [x.bot_id, x])).values()];
   const busy = [i.running ? (i.msg || '랠름 확인 중') : '', PCHK ? `프로톤 ${PCHK.i}/${PCHK.n}` : ''].filter(Boolean).join(' · ');
+  const cov = i.cover || [], cn = k => cov.filter(x => x.state === k);
+  const covList = updCov ? cn(updCov) : [];
   $('#updBody', m).innerHTML = `
     <div class="kvs">
       <p><b>랠름</b> ${realm.length}곳 · 서버가 매일 아침 6시 넘어 한 번 · 마지막 ${at(i.realm_at)}</p>
       <p><b>프로톤 폴더</b> ${folders.length}곳 · 봇카이브를 열 때 하루 한 번 · 마지막 ${at(i.proton_at)}${single.length ? `<br><span class="hint">단일 파일 링크 ${single.length}곳은 안 봐요 (업데이트하면 보통 새 링크라서)</span>` : ''}</p>
       ${busy ? `<p class="hint" style="color:var(--acc-text)">${h(busy)}…</p>` : ''}
     </div>
+    <div class="ucov">${Object.entries(COV).map(([k, [t, sub]]) => `<button type="button" data-cov="${k}" aria-pressed="${updCov === k}" title="${sub}"><b>${cn(k).length}</b><span>${t}</span></button>`).join('')}</div>
+    ${updCov ? `<p class="hint" style="margin:8px 0 0">${COV[updCov][1]}</p>${covList.length ? `<ul class="updl">${covList.map(x => `<li><a href="#/b/${x.bot_id}" data-close>${h(x.bot)}</a><span class="meta">${h(x.why)}</span></li>`).join('')}</ul>` : '<p class="hint">없어요</p>'}` : ''}
     <p class="legend" style="font-size:15px;margin:14px 0 0">업데이트? ${bots.length}</p>
     ${bots.length ? `<ul class="updl">${bots.map(x => `<li><a href="#/b/${x.bot_id}" data-close>${h(x.bot)}</a><span class="meta">${changed.filter(c => c.bot_id === x.bot_id).map(c => c.kind === 'realm' ? '랠름' : '프로톤').join(' · ')}</span></li>`).join('')}</ul>`
       : `<p class="hint">${i.realm_at || i.proton_at ? '지금은 없어요' : '첫 확인이 끝나면 여기 나와요'}</p>`}
     ${errs.length ? `<details style="margin-top:12px"><summary class="hint">못 본 곳 ${errs.length}</summary><ul class="updl">${errs.map(x => `<li><a href="#/b/${x.bot_id}" data-close>${h(x.bot)}</a><span class="meta">${x.kind === 'realm' ? '랠름' : '프로톤'} · ${h(x.err)}</span></li>`).join('')}</ul></details>` : ''}`;
   $$('[data-close]', $('#updBody', m)).forEach(a => a.addEventListener('click', () => m.close()));
+  $$('[data-cov]', m).forEach(b => b.onclick = () => { updCov = updCov === b.dataset.cov ? '' : b.dataset.cov; drawUpdDialog(); });
   if ($('#updRun', m)) $('#updRun', m).disabled = !!(i.running || PCHK);
 }
 // ---- 내보내기 · 들이기: 봇카이브 없이도 열리는 폴더로 받고, 받은 압축 파일을 다시 들임 ----
@@ -1570,15 +1588,19 @@ function folderDialog(f, scope = 'bot') {
       <div class="bd">
         <label class="field">이름<input class="inp" id="fname" maxlength="20" value="${h(f ? f.name : '')}" placeholder="예: 운영 봇"></label>
         <div class="field">색<div class="colors">${S.state.colors.map(c => `<button type="button" style="background:${c}" data-c="${c}" aria-pressed="${c === color}" aria-label="${c}"></button>`).join('')}</div></div>
+        ${scope === 'bot' && updOn() ? `<label class="tog" id="fSkip" style="align-self:flex-start" aria-pressed="${!!(f && f.upd_skip)}"><i></i>이 폴더 봇은 업데이트 안 봐도 됨 (자작·완결 등)</label>` : ''}
       </div>
       <footer>${f ? `<button class="btn ghost danger" data-del>${ic('trash', 16)}폴더 지우기</button>` : ''}<span class="note">${f ? ({item: '폴더를 지워도 자료는 자료함에 남아요', style: '폴더를 지워도 그림체는 남아요'}[scope] || '폴더를 지워도 봇은 서재에 남아요') : ''}</span>
         <button class="btn" data-close>취소</button><button class="btn pri" data-ok>${f ? '저장' : '만들기'}</button></footer>`, 'narrow');
     $$('.colors button', m).forEach(b => b.onclick = () => { color = b.dataset.c; $$('.colors button', m).forEach(x => x.setAttribute('aria-pressed', x === b)); });
+    let skip = !!(f && f.upd_skip);
+    if ($('#fSkip', m)) $('#fSkip', m).onclick = e => { skip = !skip; e.currentTarget.setAttribute('aria-pressed', skip); };
     const ok = async () => {
       const name = $('#fname', m).value.trim();
       if (!name) return toast('이름을 적어 주세요', true);
       try {
-        const d = f ? await api('PUT', `/api/folders/${f.id}`, {name, color}) : await api('POST', '/api/folders', {name, color, scope});
+        let d = f ? await api('PUT', `/api/folders/${f.id}`, {name, color, ...($('#fSkip', m) ? {upd_skip: skip} : {})}) : await api('POST', '/api/folders', {name, color, scope});
+        if (!f && skip) d = {...d, ...(await api('PUT', `/api/folders/${d.id}`, {upd_skip: true}))};
         S.state = d.state; renderSide(); m.close(); res(f || {id: d.id, name, color, scope});
       } catch (e) { fail(e); }
     };
@@ -2954,9 +2976,11 @@ function drawAside() {
   const hasInfo = i.lore != null;
   $('#aside').innerHTML = `
     <div class="box"><h3>${ic('link', 16)}주요 링크<button class="ib" id="lkAdd" aria-label="링크 더하기">${ic('plus', 16)}</button></h3>
-      ${b.links.length ? b.links.map(l => `<div class="lk"><div class="row"><a href="${h(l.url)}" target="_blank" rel="noopener noreferrer">${h(l.title)}</a>
+      ${b.links.length ? b.links.map(l => `<div class="lk"><div class="row"><a href="${h(l.url)}" target="_blank" rel="noopener noreferrer">${h(l.title)}${updDot(l)}</a>
         <span class="row" style="gap:0;flex:none"><button class="ib" data-le="${l.id}" aria-label="고치기">${ic('edit', 15)}</button></span></div>${l.note ? `<p>${h(l.note)}</p>` : ''}</div>`).join('')
         : '<p class="hint">소개글 원문, 배포 페이지 같은 주소를 모아 두세요.</p>'}
+      ${updOn() && !b.itype && b.upd_cover ? `<div class="updst">${ic('bell', 15)}<span>업데이트 확인 <b>${h(COV[b.upd_cover.state][0])}</b>${b.upd_cover.state === 'ok' ? '' : ` · ${h(b.upd_cover.why)}`}</span>
+        <button type="button" class="tog" id="updSkip" aria-pressed="${!!b.upd_skip}" style="margin-left:auto"><i></i>안 봐도 됨</button></div>` : ''}
     </div>
     ${hasInfo ? `<div class="box"><h3>카드에서 읽은 것${curVer() ? `<span class="meta" style="font-weight:500">${h(curVer().name)}</span>` : ''}</h3>
       <div class="kv">${card ? `<button class="kvb" data-peek="lore" title="로어북 보기"><b>${i.lore}</b><span>로어북 보기 ›</span></button>
@@ -2974,6 +2998,10 @@ function drawAside() {
     <div class="box"><h3>내 메모<a class="ib" href="#/b/${b.id}/memo" data-rep aria-label="메모 쓰기">${ic('edit', 15)}</a></h3>
       ${b.memo ? `<div class="memo-pre">${h(b.memo)}</div>` : '<p class="hint">아직 메모가 없어요.</p>'}</div>`;
   $('#lkAdd').onclick = () => linkDialog();
+  if ($('#updSkip')) $('#updSkip').onclick = async e => {
+    const on = e.currentTarget.getAttribute('aria-pressed') !== 'true';
+    try { await api('PUT', `/api/bots/${B.id}`, {upd_skip: on}); await loadState(); await viewBot(B.id, location.hash.split('/')[3]); toast(on ? '이 봇은 업데이트를 안 볼게요' : '이 봇도 업데이트를 볼게요'); } catch (x) { fail(x); }
+  };
   if ($('#bsAdd')) $('#bsAdd').onclick = async () => {
     let list; try { list = await api('GET', '/api/styles'); } catch (e) { return fail(e); }
     const have = new Set((B.styles || []).map(x => x.id));
@@ -3748,6 +3776,16 @@ async function uploadSorted(list, params, onEach) {
     }
     t.remove(); toast(`${list.length}개 올렸어요`);
   } catch (e) { t.remove(); fail(e); }
+}
+// 주요 링크 옆 점: 업데이트 알림이 이 링크를 보는지 (초록 확인 중 · 회색 단일 파일이라 안 봄 · 빨강 못 봄 · 빈 원 아직)
+function updDot(l) {
+  if (!updOn() || !B.upd_src) return '';
+  const m = String(l.url || '').match(REALM_ID);
+  const key = m ? `https://realm.risuai.net/character/${m[1].toLowerCase()}` : String(l.url || '').trim();
+  const u = B.upd_src.find(x => x.url === key);
+  if (!u) return '';
+  const t = {ok: `업데이트 확인 중${u.seen_at ? ' · ' + dayTime(u.seen_at).replace(/:\d\d$/, '') : ''}`, single: '단일 파일 링크라 업데이트는 안 봐요', err: `못 봄 — ${u.err}`, wait: '아직 안 봤어요'}[u.state];
+  return `<i class="ud ${u.state}" title="${h(t)}" aria-label="${h(t)}"></i>`;
 }
 // 업데이트 알림 줄: 무엇이 달라졌는지 + [소개글 열기] [게시글로 업데이트] [랠름만 받기] [아니에요]
 function updIntroUrl(b) {

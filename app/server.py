@@ -158,7 +158,7 @@ CSP = ("default-src 'self'; script-src 'self' 'unsafe-inline'; style-src 'self' 
        "font-src https://fonts.gstatic.com https://cdn.jsdelivr.net https://hangeul.pstatic.net; img-src 'self' data: blob:; media-src 'self' blob:; connect-src 'self'; "
        "frame-ancestors 'none'; base-uri 'none'; form-action 'none'")
 
-BOT_FIELDS = {"name": str, "creator": str, "status": str, "itype": str, "in_risu": bool, "inbox": bool, "memo": str, "info": dict,
+BOT_FIELDS = {"name": str, "creator": str, "status": str, "itype": str, "in_risu": bool, "inbox": bool, "memo": str, "info": dict, "upd_skip": bool,
               "intro_url": str, "intro_title": str, "intro_author": str}
 JSON_COLS = {"info"}
 
@@ -329,6 +329,9 @@ class DB:
             self.c.execute("ALTER TABLE bots ADD COLUMN itype TEXT DEFAULT ''")
         if "scope" not in [r["name"] for r in self.c.execute("PRAGMA table_info(folders)")]:  # 서재 폴더(bot) · 자료함 폴더(item)
             self.c.execute("ALTER TABLE folders ADD COLUMN scope TEXT DEFAULT 'bot'")
+        for t in ("bots", "folders"):  # 업데이트 안 봐도 됨 (봇 하나 · 폴더째)
+            if "upd_skip" not in [r["name"] for r in self.c.execute(f"PRAGMA table_info({t})")]:
+                self.c.execute(f"ALTER TABLE {t} ADD COLUMN upd_skip INTEGER DEFAULT 0")
         if not self.c.execute("SELECT 1 FROM stypes LIMIT 1").fetchone():
             for i, (k, n, col) in enumerate(DEFAULT_STYPES):
                 self.c.execute("INSERT INTO stypes(key, name, color, sort, builtin) VALUES (?,?,?,?,1)", (k, n, col, i))
@@ -2133,6 +2136,11 @@ def bot_detail(id):
     p = db.q("SELECT id, name, label, group_id, image FROM personas WHERE id=?", (b["persona_id"],)) if b.get("persona_id") else []
     b["persona"] = p[0] if p else None
     b["upd"] = upd_detail(id) if upd_on() else []
+    if upd_on():
+        cv = upd_cover(id)
+        b["upd_cover"] = cv[0] if cv else None
+        b["upd_src"] = [{"kind": u["kind"], "url": u["url"], "state": src_state(u), "err": u["err"], "seen_at": u["seen_at"]}
+                        for u in db.q("SELECT * FROM upd_src WHERE bot_id=?", (id,))]
     return b
 
 
@@ -2196,7 +2204,10 @@ def upd_on():
 def upd_sync():
     """봇 링크 → 확인할 곳 (링크를 지우면 같이 빠짐)."""
     want = set()
-    for l in db.q("SELECT bot_id, url FROM links WHERE bot_id IS NOT NULL AND (url LIKE '%realm.risuai.net/character/%' OR url LIKE '%drive.proton.me/urls/%')"):
+    for l in db.q("""SELECT l.bot_id, l.url FROM links l JOIN bots b ON b.id=l.bot_id
+                     WHERE (l.url LIKE '%realm.risuai.net/character/%' OR l.url LIKE '%drive.proton.me/urls/%')
+                       AND COALESCE(b.upd_skip, 0)=0
+                       AND NOT EXISTS(SELECT 1 FROM bot_folders bf JOIN folders f ON f.id=bf.folder_id WHERE bf.bot_id=b.id AND f.upd_skip=1)"""):
         u = (l["url"] or "").strip()
         m = REALM_RE.search(u)
         if m:
@@ -2259,27 +2270,29 @@ def realm_probe(uid):
     raise ValueError(last)
 
 
-def upd_run_realm():
-    """랠름 확인을 뒤에서 (이미 도는 중이면 False)."""
+def upd_run_realm(only_new=False):
+    """랠름 확인을 뒤에서 (이미 도는 중이면 False). only_new = 아직 안 본 곳만 (안 봐도 됨을 풀었거나 링크를 새로 넣었을 때)."""
     with _upd_lock:
         if _upd["running"]:
+            _upd["again"] = True  # 도는 중에 새로 생긴 곳은 끝나고 이어서 봄
             return False
         _upd["running"] = True
 
     def go():
         try:
             upd_sync()
-            rows = db.q("SELECT * FROM upd_src WHERE kind='realm' ORDER BY id")
-            for i, u in enumerate(rows):
-                _upd["msg"] = f"랠름 {i + 1}/{len(rows)}"
-                try:
-                    sig = realm_probe(u["url"].rsplit("/", 1)[1])
-                    db.x("UPDATE upd_src SET seen=?, seen_at=?, err='' WHERE id=?", (json.dumps(sig), now(), u["id"]))
-                except (ValueError, urllib.error.URLError, OSError) as e:
-                    db.x("UPDATE upd_src SET err=?, seen_at=? WHERE id=?", (str(e)[:200], now(), u["id"]))
-                upd_eval(u["bot_id"])
-                time.sleep(1)
-            set_setting("upd_realm_at", now())
+            rows = db.q("SELECT * FROM upd_src WHERE kind='realm'" + (" AND seen IS NULL AND err=''" if only_new else "") + " ORDER BY id")
+            while True:
+                with _upd_lock:
+                    _upd["again"] = False
+                done = _realm_rows(rows)
+                with _upd_lock:
+                    if not _upd["again"]:
+                        break
+                upd_sync()
+                rows = [u for u in db.q("SELECT * FROM upd_src WHERE kind='realm' AND seen IS NULL AND err='' ORDER BY id") if u["id"] not in done]
+            if not only_new:
+                set_setting("upd_realm_at", now())
         except Exception as e:
             print(f"업데이트 확인 오류: {e!r}", flush=True)
         finally:
@@ -2289,11 +2302,68 @@ def upd_run_realm():
     return True
 
 
+def _realm_rows(rows):
+    done = set()
+    for i, u in enumerate(rows):
+        _upd["msg"] = f"랠름 {i + 1}/{len(rows)}"
+        try:
+            sig = realm_probe(u["url"].rsplit("/", 1)[1])
+            db.x("UPDATE upd_src SET seen=?, seen_at=?, err='' WHERE id=?", (json.dumps(sig), now(), u["id"]))
+        except (ValueError, urllib.error.URLError, OSError) as e:
+            db.x("UPDATE upd_src SET err=?, seen_at=? WHERE id=?", (str(e)[:200], now(), u["id"]))
+        upd_eval(u["bot_id"])
+        done.add(u["id"])
+        time.sleep(1)
+    return done
+
+
 def upd_info():
     upd_sync()
     rows = db.q("SELECT u.id, u.bot_id, b.name AS bot, u.kind, u.url, u.changed, u.err, u.seen_at, u.single FROM upd_src u JOIN bots b ON b.id=u.bot_id ORDER BY b.name, u.kind")
     return {"on": upd_on(), "realm_at": setting("upd_realm_at"), "proton_at": setting("upd_proton_at"),
-            "running": _upd["running"], "msg": _upd["msg"], "sources": rows}
+            "running": _upd["running"], "msg": _upd["msg"], "sources": rows, "cover": upd_cover()}
+
+
+UPD_KIND = {"realm": "랠름", "proton": "프로톤"}
+
+
+def src_state(u):
+    """확인할 곳 하나: ok(확인 중) · single(단일 파일이라 안 봄) · err(못 봄) · wait(아직 안 봄)."""
+    if u["single"]:
+        return "single"
+    if u["err"]:
+        return "err"
+    return "ok" if u["seen"] else "wait"
+
+
+def upd_cover(bot_id=None):
+    """봇마다 확인 상태 — ok(확인 중) · bad(링크는 있는데 못 봄) · none(확인할 곳 없음) · skip(안 봐도 됨: 봇 또는 폴더째)."""
+    bots = db.q("SELECT id, name, upd_skip FROM bots WHERE COALESCE(itype, '')=''" + (" AND id=?" if bot_id else "") + " ORDER BY name", (bot_id,) if bot_id else ())
+    skipf = {r["id"]: r["name"] for r in db.q("SELECT id, name FROM folders WHERE upd_skip=1")}
+    fm = folders_of([b["id"] for b in bots])
+    srcs = {}
+    for u in db.q("SELECT * FROM upd_src" + (" WHERE bot_id=?" if bot_id else ""), (bot_id,) if bot_id else ()):
+        srcs.setdefault(u["bot_id"], []).append(u)
+    out = []
+    for b in bots:
+        sf = [skipf[f] for f in fm.get(b["id"], []) if f in skipf]
+        s = srcs.get(b["id"], [])
+        if b["upd_skip"]:
+            st, why = "skip", "봇에서 끔"
+        elif sf:
+            st, why = "skip", f"'{sf[0]}' 폴더째"
+        elif any(src_state(u) == "ok" for u in s):
+            st, why = "ok", " · ".join(dict.fromkeys(UPD_KIND[u["kind"]] + ("" if u["kind"] == "realm" else " 폴더") for u in s if src_state(u) == "ok"))
+        elif s:
+            reasons = []
+            for u in s:
+                k = src_state(u)
+                reasons.append("프로톤 단일 파일 링크" if k == "single" else f"{UPD_KIND[u['kind']]}: {u['err']}" if k == "err" else f"{UPD_KIND[u['kind']]}: 아직 안 봄")
+            st, why = "bad", " · ".join(dict.fromkeys(reasons))
+        else:
+            st, why = "none", "랠름·프로톤 링크 없음"
+        out.append({"bot_id": b["id"], "bot": b["name"], "state": st, "why": why})
+    return out
 
 
 def upd_detail(bid):
@@ -3497,6 +3567,9 @@ class Handler(BaseHTTPRequestHandler):
                     return self.send(400, {"error": "http:// 또는 https:// 로 시작하는 주소를 넣어 주세요"})
                 lid, _ = db.x("INSERT INTO links(bot_id, title, url, note, sort) VALUES (?,?,?,?,(SELECT COALESCE(MAX(sort),0)+1 FROM links WHERE bot_id=?))",
                               (bid, str(d.get("title") or "").strip()[:100] or url, url, str(d.get("note") or "").strip()[:500], bid))
+                if upd_on() and REALM_RE.search(url):  # 랠름 링크를 새로 넣으면 그 자리에서 크기 한 번 봄
+                    upd_sync()
+                    upd_run_realm(only_new=True)
                 return self.send(200, {"ok": True, "id": lid})
             if p == ["chats"]:
                 bid = d.get("bot_id")
@@ -3571,6 +3644,10 @@ class Handler(BaseHTTPRequestHandler):
                     self.gc_intro(f"/m/{b[0]['cover']}")
                 if isinstance(d.get("folders"), list):
                     set_folders(bid, d["folders"])
+                if "upd_skip" in d or isinstance(d.get("folders"), list):
+                    upd_sync()
+                    if upd_on():
+                        upd_run_realm(only_new=True)
                 if "persona_id" in d:  # 기본 페르소나 (null = 없음), fill_chats면 지정 안 한 로그에도 붙임
                     pid = persona_ok(d["persona_id"])
                     db.x("UPDATE bots SET persona_id=? WHERE id=?", (pid, bid))
@@ -3761,10 +3838,16 @@ class Handler(BaseHTTPRequestHandler):
                     vals["name"] = str(d["name"]).strip()[:20]
                 if p[0] == "folders" and d.get("color") in COLORS:
                     vals["color"] = d["color"]
+                if p[0] == "folders" and isinstance(d.get("upd_skip"), bool):
+                    vals["upd_skip"] = int(d["upd_skip"])
                 if isinstance(d.get("sort"), int):
                     vals["sort"] = d["sort"]
                 if vals:
                     db.x(f"UPDATE {p[0]} SET {', '.join(k + '=?' for k in vals)} WHERE id=?", (*vals.values(), int(p[1])))
+                if "upd_skip" in vals:
+                    upd_sync()
+                    if upd_on():
+                        upd_run_realm(only_new=True)
                 return self.send(200, {"ok": True, "state": state()})
             if p and len(p) == 2 and p[0] == "links" and p[1].isdigit():
                 vals = {k: str(d[k]).strip()[:1000 if k == "url" else 500] for k in ("title", "url", "note") if k in d}
