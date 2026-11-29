@@ -1219,10 +1219,12 @@ addEventListener('message', e => {
   arcaLast = e.data.raw;
   arcaArrive(e.data.raw).catch(fail);
 });
+let arcaInto = null;  // 열려 있는 아카 붙여넣기 칸 (arcaPane)
 async function arcaArrive(raw) {
   const got = pickArticle(raw);
   if (!got) return toast('아카 글 본문을 못 찾았어요', true);
   if (!S.state) await loadState();
+  if (arcaInto && arcaInto(got)) return toast(`받은 글을 넣었어요${got.title ? ` — "${got.title}"` : ''}`);
   document.querySelectorAll('.dim').forEach(d => d.close());
   addBot({tab: 'arca', arca: got});  // 붙여넣은 것과 똑같이 — 새 봇인지 있는 봇의 새 버전인지는 다음 단계 '들일 곳'에서
 }
@@ -2085,10 +2087,11 @@ function arcaPane(m, pane, bot, pre) {
   pane.innerHTML = `
     <div class="paste apaste" id="arPaste" contenteditable="true" data-ph="아카 글을 여기에 붙여넣기 (Ctrl+V)"></div>
     <p class="hint" style="margin:0">아카 글 화면에서 <b>Ctrl+A → Ctrl+C</b>로 통째로 복사해 붙여넣으면 본문만 골라요(접힌 곳까지는 <a class="bmk" id="arBmk" href="${h(BOOKMARKLET)}">📋 아카 본문 복사</a> 북마크로).
-      글 속 랠름·프로톤 드라이브·메가·구글 드라이브·드롭박스·픽셀드레인·깃허브 링크와 카드 파일 링크를 찾아 받고, 붙여넣은 글은 소개글로 같이 보관해요.
-      복사 없이 바로 넣으려면 설정의 <b>아카 바로 보내기</b> 북마크를 써 보세요.</p>
+      글 속 랠름·프로톤 드라이브·메가·구글 드라이브·드롭박스·픽셀드레인·깃허브 링크와 카드 파일 링크를 찾아 받고, 붙여넣은 글은 소개글로 같이 보관해요.</p>
+    <p class="hint" style="margin:0">복사 없이 바로: <a class="bmk" id="arSend" href="${h(sendBookmarklet())}">${ic('link', 13)} 봇카이브로</a>를 북마크바로 끌어다 두고 아카 글에서 누르면, 접힌 곳까지 펼친 글이 이 칸에 바로 들어와요 (이 창이 닫혀 있으면 봇 들이기가 열려요).</p>
     <div id="arFound"></div>`;
   $('#arBmk', m).onclick = e => { e.preventDefault(); toast('이 단추를 북마크바로 끌어다 놓은 뒤, 아카 글 화면에서 눌러 주세요'); };
+  $('#arSend', m).onclick = e => { e.preventDefault(); toast('이 단추를 북마크바로 끌어다 놓은 뒤, 아카 글 화면에서 눌러 주세요'); };
   const box = $('#arPaste', m);
   let links = [], timer = 0;
   const draw = () => {
@@ -2156,11 +2159,14 @@ function arcaPane(m, pane, bot, pre) {
     setTimeout(draw);
   };
   box.oninput = () => { clearTimeout(timer); timer = setTimeout(draw, 400); };
-  if (pre) {  // 아카 바로 보내기로 받은 글
-    box.innerHTML = pre.html;
-    Object.assign(art, {title: pre.title, author: pre.author, url: pre.url, date: pre.date});
+  const fill = got => {  // 아카 바로 보내기로 받은 글
+    box.innerHTML = got.html;
+    Object.assign(art, {title: got.title, author: got.author, url: got.url, date: got.date});
     setTimeout(draw);
-  }
+  };
+  if (pre) fill(pre);
+  // 이 칸이 열려 있는 동안(받기 전) 바로 보내기로 온 글은 새 창 대신 여기로 — 게시글로 업데이트 중이면 그 봇 그대로
+  arcaInto = got => box.isConnected && box.contentEditable !== 'false' ? (fill(got), true) : false;
   const run = async () => {
     const go = $('#arGo', m);
     go.disabled = true; box.contentEditable = 'false';
@@ -5891,9 +5897,13 @@ document.addEventListener('click', e => {  // 같은 화면 안의 탭 이동은
   e.preventDefault();
   replaceHash(a.getAttribute('href'));
 });
-let lastPath = '';
+let lastPath = '', routeHash = '', routeSkip = false;
 async function route() {
+  if (routeSkip) { routeSkip = false; return; }
   const r = (location.hash.slice(1) || '/').split('/').filter(Boolean);
+  // 아카 바로 보내기가 이 탭을 #/arca-in으로 열었는데 아카 붙여넣기 칸이 열려 있으면: 뒤 화면은 그대로 두고 글은 그 칸으로 (arcaInto)
+  if (r[0] === 'arca-in' && routeHash && $('#arPaste')) { routeSkip = true; replaceHash(routeHash); return; }
+  if (r[0] !== 'arca-in') routeHash = location.hash || '#/';
   document.body.classList.toggle('entry', !r.length);
   renderSide();
   const path = r.slice(0, 2).join('/');
