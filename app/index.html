@@ -463,6 +463,8 @@ img.emo{display:block;max-width:min(300px,100%);max-height:380px;width:auto;marg
 }
 .cn-h{display:flex;align-items:flex-start;justify-content:space-between;gap:12px;flex-wrap:wrap;margin-bottom:6px}
 .cn-h h3{margin:0}
+.bsrc{margin:0 0 12px;font-size:13px;line-height:1.5}
+.bsrc b{color:var(--ink2);font-weight:600}
 .nlang{display:flex;gap:4px;flex-wrap:wrap}
 .nlang button{padding:4px 11px;border-radius:999px;border:1px solid var(--line2);background:none;color:var(--ink3);font:inherit;font-size:12.5px;font-weight:600;cursor:pointer}
 .nlang button[aria-pressed=true]{background:var(--acc-soft);border-color:var(--acc-bg);color:var(--acc)}
@@ -3323,12 +3325,17 @@ const isHtml = t => /^\s*</.test(t || '');
 function basicBox(box, v, notes, vname) {
   const many = B.versions.length > 1;
   const own = v && v.basic ? v.basic : '', text = own || B.basic || '';
+  const jmeta = s => { try { return s ? JSON.parse(s) : null; } catch (e) { return null; } };
+  const meta = text ? jmeta(own ? v.basic_meta : B.basic_meta) : null;  // 원문 (아카 글을 붙여넣었거나 소개글에서 옮겼을 때)
   box.innerHTML = `<section class="box cnotes" id="bMine"></section><div id="bNotes"></div>`;
   const mine = $('#bMine', box);
   const view = () => {
+    const src = meta ? [meta.title && `<b>${h(meta.title)}</b>`, meta.author && `글쓴이 ${h(meta.author)}`,
+      meta.url && `<a href="${h(meta.url)}" target="_blank" rel="noopener noreferrer">원문 보기</a>`, meta.at && `${day(meta.at)}에 보관`].filter(Boolean).join(' · ') : '';
     mine.innerHTML = `<div class="cn-h"><h3>기본 소개<span class="meta" style="font-weight:500">${!text ? '직접 넣는 소개' : own && many ? `${h(v.name)} 전용` : many ? '모든 버전 공통' : '직접 넣은 소개'}</span></h3>
       <button class="btn sm ghost" id="basEdit">${ic('edit', 14)}${text ? '수정' : '넣기'}</button></div>
-      ${text ? '<div class="prose" id="bBody"></div>' : `<p class="hint" style="margin:0">이 ${B.itype ? '자료' : '봇'}의 대표 소개를 넣어 두세요. 아카 글을 붙여넣어도 되고 직접 써도 돼요.${notes.trim() ? ' 아래 제작자 노트를 가져와 고쳐도 돼요.' : ''}</p>`}`;
+      ${src ? `<p class="meta bsrc">${src}</p>` : ''}
+      ${text ? '<div class="prose" id="bBody"></div>' :`<p class="hint" style="margin:0">이 ${B.itype ? '자료' : '봇'}의 대표 소개를 넣어 두세요. 아카 글을 붙여넣어도 되고 직접 써도 돼요.${notes.trim() ? ' 아래 제작자 노트를 가져와 고쳐도 돼요.' : ''}</p>`}`;
     if (text) {
       const body = $('#bBody', mine);
       if (isHtml(text)) body.innerHTML = text; else body.append(mdNode(text));  // 예전에 글자로 저장한 것은 마크다운으로
@@ -3350,7 +3357,7 @@ function basicBox(box, v, notes, vname) {
         <button class="btn sm ghost" id="bCancel">취소</button><button class="btn sm pri" id="bSave">저장</button></div>`;
     const pb = $('#bPaste', mine);
     if (text) { if (isHtml(text)) pb.innerHTML = text; else pb.append(mdNode(text)); }
-    let srcUrl = '';
+    let srcUrl = '', nmeta = meta;  // 새 아카 글을 붙여넣으면 원문 정보도 바뀜
     const seg = () => {
       $$('.bscope button', mine).forEach(b => b.setAttribute('aria-pressed', b.dataset.s === scope));
       const hint = $('#bScopeHint', mine);
@@ -3365,11 +3372,12 @@ function basicBox(box, v, notes, vname) {
       e.preventDefault();
       pb.focus(); document.execCommand('selectAll'); document.execCommand('insertHTML', false, got.html);
       srcUrl = got.url;
+      nmeta = {title: got.title, url: got.url, author: got.author, at: new Date().toISOString()};
       toast(`글 화면 전체에서 본문만 골라 넣었어요${got.title ? ` — "${got.title}"` : ''}`);
     };
     if ($('#bFill', mine)) $('#bFill', mine).onclick = async () => {
       if (pb.textContent.trim() && !await confirmBox('제작자 노트 가져오기', '칸에 있는 글을 제작자 노트로 바꿀까요?', '바꾸기')) return;
-      pb.innerHTML = ''; pb.append(mdNode(noteLang(noteLangs(notes)).text)); pb.focus();
+      pb.innerHTML = ''; pb.append(mdNode(noteLang(noteLangs(notes)).text)); pb.focus(); nmeta = null;
     };
     if ($('#bDrop', mine)) $('#bDrop', mine).onclick = () => save('', 'ver');
     $('#bCancel', mine).onclick = view;
@@ -3381,7 +3389,7 @@ function basicBox(box, v, notes, vname) {
     async function save(html, sc) {
       const btn = $('#bSave', mine); btn.disabled = true; btn.textContent = html ? '그림 받는 중…' : '저장 중…';
       try {
-        const d = await api('POST', `/api/bots/${B.id}/basic`, {html, scope: sc, version_id: v ? v.id : undefined});
+        const d = await api('POST', `/api/bots/${B.id}/basic`, {html, scope: sc, version_id: v ? v.id : undefined, meta: nmeta});
         if (srcUrl && !d.bot.links.some(l => l.url === srcUrl)) {  // 원문 주소는 주요 링크에도
           if (await api('POST', '/api/links', {bot_id: B.id, url: srcUrl, title: '아카 소개글', note: '기본 소개'}).catch(() => null)) d.bot = await api('GET', `/api/bots/${B.id}`);
         }

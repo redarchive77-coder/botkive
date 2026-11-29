@@ -311,6 +311,8 @@ class DB:
         for t in ("bots", "versions"):  # 기본 소개: 봇 공통 + 버전 전용
             if "basic" not in [r["name"] for r in self.c.execute(f"PRAGMA table_info({t})")]:
                 self.c.execute(f"ALTER TABLE {t} ADD COLUMN basic TEXT DEFAULT ''")
+            if "basic_meta" not in [r["name"] for r in self.c.execute(f"PRAGMA table_info({t})")]:  # 기본 소개의 원문 (JSON title·url·author·at)
+                self.c.execute(f"ALTER TABLE {t} ADD COLUMN basic_meta TEXT DEFAULT ''")
         if "series" not in [r["name"] for r in self.c.execute("PRAGMA table_info(chats)")]:  # 채팅 시리즈 (같은 이야기의 여러 기록)
             self.c.execute("ALTER TABLE chats ADD COLUMN series TEXT DEFAULT ''")
         if "tags" not in [r["name"] for r in self.c.execute("PRAGMA table_info(bots)")]:  # 봇 태그 (JSON 목록)
@@ -1587,6 +1589,8 @@ def export_zip(out):
                 mb["cover"] = arc.rsplit("/", 1)[1]
             if (b["basic"] or "").strip():  # 모든 버전 공통 기본 소개
                 mb["basic"] = intro(bdir, "기본 소개", b["basic"])
+                if b["basic_meta"]:
+                    mb["basic_meta"] = json.loads(b["basic_meta"])
             files = db.q("SELECT id, kind, name, note, file, version_id FROM files WHERE bot_id=? ORDER BY created, id", (b["id"],))
             vdir, fnames = {}, {}
 
@@ -1605,6 +1609,8 @@ def export_zip(out):
                 mv["files"] = [put(d, f) for f in files if f["version_id"] == v["id"]]
                 if (v["basic"] or "").strip():  # 이 버전 전용 기본 소개
                     mv["basic"] = intro(d, "기본 소개", v["basic"])
+                    if v["basic_meta"]:
+                        mv["basic_meta"] = json.loads(v["basic_meta"])
                 for it in db.q("SELECT title, html, url, author, at FROM intros WHERE version_id=? ORDER BY sort, id", (v["id"],)):
                     if (it["html"] or "").strip():
                         mv["intros"].append({k: it[k] for k in ("title", "url", "author", "at")} | {"file": intro(d, it["title"] or "소개글", it["html"])})
@@ -1953,6 +1959,7 @@ def _import_zip(z, job, made):
             vals["cover"] = media(f"{bdir}/{mb['cover']}")
         if mb.get("basic"):
             vals["basic"] = intro(bdir, mb["basic"])
+            vals["basic_meta"] = basic_meta(mb.get("basic_meta"))
         bid, _ = db.x(f"INSERT INTO bots({', '.join(vals)}) VALUES ({','.join('?' * len(vals))})", tuple(vals.values()))
         made["bots"].append(bid)
         new_bots.setdefault(vals["name"], bid)
@@ -1967,10 +1974,11 @@ def _import_zip(z, job, made):
             if not isinstance(mv, dict):
                 continue
             d = f"{bdir}/{mv.get('dir')}"
-            vid, _ = db.x("INSERT INTO versions(bot_id, name, note, released, current, info, basic, created, sort) VALUES (?,?,?,?,0,?,?,?,?)",
+            vid, _ = db.x("INSERT INTO versions(bot_id, name, note, released, current, info, basic, basic_meta, created, sort) VALUES (?,?,?,?,0,?,?,?,?,?)",
                           (bid, txt(mv.get("name"), 40), txt(mv.get("note"), 4000), txt(mv.get("released"), 20),
                            json.dumps(mv.get("info") if isinstance(mv.get("info"), dict) else {}, ensure_ascii=False)[:400_000],
-                           intro(d, mv.get("basic")), when(mv.get("created")), mv.get("sort") if isinstance(mv.get("sort"), int) else 0))
+                           intro(d, mv.get("basic")), basic_meta(mv.get("basic_meta")) if mv.get("basic") else "",
+                           when(mv.get("created")), mv.get("sort") if isinstance(mv.get("sort"), int) else 0))
             if mv.get("current") and not cur:
                 cur = vid
             for mf in lst(mv.get("files")):
@@ -2785,6 +2793,17 @@ def intro_of(iid, bot_id=None):
     return i[0] if i and (bot_id is None or i[0]["bot_id"] == bot_id) else None
 
 
+def basic_meta(m):
+    """기본 소개의 원문 정보 → 저장할 JSON (제목·주소·글쓴이·보관 때, 빈 칸은 뺌)."""
+    if not isinstance(m, dict):
+        return ""
+    url = str(m.get("url") or "").strip()
+    out = {"title": str(m.get("title") or "").strip()[:300], "url": url[:300] if re.match(r"https?://", url) else "",
+           "author": str(m.get("author") or "").strip()[:100], "at": str(m.get("at") or "").strip()[:40]}
+    out = {k: v for k, v in out.items() if v}
+    return json.dumps(out, ensure_ascii=False) if out else ""
+
+
 def current_version(bot_id, create=True):
     v = db.q("SELECT id FROM versions WHERE bot_id=? AND current=1", (bot_id,))
     if v:
@@ -3528,21 +3547,25 @@ class Handler(BaseHTTPRequestHandler):
                     return self.send(404, {"error": "글이 없어요"})
                 if src:  # 소개글을 그대로 기본 소개로 (이미 정리·그림 보관된 글)
                     html, ok, miss = src["html"], 0, 0
+                    meta = basic_meta({k: src[k] for k in ("title", "url", "author", "at")})
                 else:
                     raw = str(d.get("html") or "")
                     html, ok, miss = clean_intro(raw) if raw.strip() else ("", 0, 0)
+                    meta = basic_meta(d.get("meta"))
+                if not html:
+                    meta = ""
                 old = ""
                 if d.get("scope") == "ver":
                     if not v:
                         return self.send(404, {"error": "버전이 없어요"})
                     old = v["basic"]
-                    db.x("UPDATE versions SET basic=? WHERE id=?", (html, v["id"]))
+                    db.x("UPDATE versions SET basic=?, basic_meta=? WHERE id=?", (html, meta, v["id"]))
                 else:
                     old = b[0]["basic"]
-                    db.x("UPDATE bots SET basic=?, updated=? WHERE id=?", (html, now(), bid))
+                    db.x("UPDATE bots SET basic=?, basic_meta=?, updated=? WHERE id=?", (html, meta, now(), bid))
                     if v and v["basic"]:  # 공통으로 쓰면 그 버전 전용 글은 걷어 냄
                         old += v["basic"]
-                        db.x("UPDATE versions SET basic='' WHERE id=?", (v["id"],))
+                        db.x("UPDATE versions SET basic='', basic_meta='' WHERE id=?", (v["id"],))
                 if src and d.get("move"):  # 옮기기: 원래 글은 지움 (그림은 기본 소개가 쓰므로 남음)
                     db.x("DELETE FROM intros WHERE id=?", (src["id"],))
                     old += src["html"]
