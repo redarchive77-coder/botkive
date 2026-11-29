@@ -2232,15 +2232,17 @@ def _sig(v):
 def upd_eval(bid):
     """봇 하나의 확인할 곳마다 '업데이트?' 다시 판단 (바깥에 묻지 않고 저장된 것만으로 — 파일을 올린 뒤에도 부름)."""
     sizes = {r["size"] for r in db.q("SELECT size FROM files WHERE bot_id=?", (bid,))}
+    cat = card_at(bid)
     for u in db.q("SELECT * FROM upd_src WHERE bot_id=?", (bid,)):
         seen, base = _sig(u["seen"]), _sig(u["base"])
         changed, nb = 0, base
         if seen and not u["single"]:
             if u["kind"] == "realm":
-                if seen.get("size") in sizes or (base and base.get("size") == seen.get("size")):
-                    nb = seen
-                elif seen.get("date") and card_at(bid) >= seen["date"]:
-                    nb = seen  # 랠름에 마지막으로 올라온 뒤에 받은 카드 — 랠름이 다시 묶어서 크기만 몇 바이트 다른 것
+                # 프로톤·아카에서 받은 카드는 랠름 판과 따로 내보낸 거라 같은 판이어도 몇 바이트 다를 수 있음
+                # → 카드를 새로 받은 뒤 처음 본 랠름 크기를 그 판으로 삼음 (base.card = 그때 카드 올린 때)
+                fresh = cat > base.get("card", float("inf")) if base else 0 < time.time() - cat < 2 * 86400
+                if seen.get("size") in sizes or (base and base.get("size") == seen.get("size")) or fresh:
+                    nb = {**seen, "card": cat}
                 else:
                     changed = 1
             elif base is None:
@@ -2263,20 +2265,9 @@ def card_at(bid):
         return 0
 
 
-def realm_date(uid):
-    """랠름에 마지막으로 올라온 때 (유닉스 초) — 카드 페이지 자료의 date(분 단위). 못 보면 None."""
-    try:
-        req = urllib.request.Request(f"https://realm.risuai.net/character/{uid}/__data.json", headers={"User-Agent": UA})
-        with urllib.request.urlopen(req, timeout=20) as r:
-            n = json.loads(r.read(4 << 20))["nodes"][1]["data"]
-        v = n[n[1]["date"]]
-        return int(v) * 60 if isinstance(v, int) and v > 0 else None
-    except Exception:
-        return None
-
-
 def realm_probe(uid):
-    """랠름 카드 크기만 — 받으러 가서 머리만 보고 끊음 (charx → png → json, 받기와 같은 순서). 올라온 날짜도 같이."""
+    """랠름 카드 크기만 — 받으러 가서 머리만 보고 끊음 (charx → png → json, 받기와 같은 순서).
+    랠름은 고친 날짜를 안 알려 줌(페이지의 date는 처음 올린 날, 받기 응답에 Last-Modified·ETag 없음)."""
     last = "랠름에서 크기를 못 봤어요"
     for kind, ext in (("charx-v3", "charx"), ("png-v3", "png"), ("json-v3", "json")):
         req = urllib.request.Request(f"https://realm.risuai.net/api/v1/download/{kind}/{uid}?non_commercial=true", headers={"User-Agent": UA})
@@ -2290,11 +2281,7 @@ def realm_probe(uid):
         with r:
             n = int(r.headers.get("Content-Length") or 0)
         if n:
-            sig = {"size": n, "ext": ext}
-            d = realm_date(uid)
-            if d:
-                sig["date"] = d
-            return sig
+            return {"size": n, "ext": ext}
     raise ValueError(last)
 
 
@@ -2440,7 +2427,7 @@ def upd_detail(bid):
                 c = db.q("""SELECT f.size FROM files f JOIN versions v ON v.id=f.version_id
                             WHERE v.bot_id=? AND v.current=1 AND f.kind='card' ORDER BY f.id DESC LIMIT 1""", (bid,))
                 old = c[0]["size"] if c else None
-            d.update(size=seen.get("size"), old=old, date=seen.get("date"))
+            d.update(size=seen.get("size"), old=old)
         else:
             had = {tuple(x) for x in base.get("files", [])}
             new = [x for x in seen.get("files", []) if tuple(x) not in had]
