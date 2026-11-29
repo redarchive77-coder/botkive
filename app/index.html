@@ -3843,7 +3843,7 @@ function updIntroUrl(b) {
 const updDelta = d => `${d > 0 ? '+' : '−'}${Math.abs(d) < 1000 ? Math.abs(d).toLocaleString() + '바이트' : size(Math.abs(d))}`;
 function updBar(b) {
   const lines = b.upd.map(u => u.kind === 'realm'
-    ? `랠름 카드 크기가 달라요 — ${u.old ? size(u.old) : '?'} → ${u.size ? size(u.size) : '?'}${u.old && u.size ? ` (${updDelta(u.size - u.old)})` : ''}`
+    ? `랠름 카드 크기가 달라요 — ${u.old ? size(u.old) : '?'} → ${u.size ? size(u.size) : '?'}${u.old && u.size ? ` (${updDelta(u.size - u.old)})` : ''}${u.date ? ` · 랠름에 ${new Date(u.date * 1000).toLocaleDateString('ko-KR', {month: 'long', day: 'numeric'})} 올라옴` : ''}`
     : `프로톤 폴더에 새 파일 ${u.n}개 — ${u.new.slice(0, 3).map(x => h(x[0].split('/').pop())).join(', ')}${u.n > 3 ? ' …' : ''}`);
   const at = b.upd.map(u => u.seen_at).filter(Boolean).sort().pop();
   const intro = updIntroUrl(b), realm = b.upd.find(u => u.kind === 'realm');

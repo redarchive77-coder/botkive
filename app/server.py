@@ -2239,6 +2239,8 @@ def upd_eval(bid):
             if u["kind"] == "realm":
                 if seen.get("size") in sizes or (base and base.get("size") == seen.get("size")):
                     nb = seen
+                elif seen.get("date") and card_at(bid) >= seen["date"]:
+                    nb = seen  # 랠름에 마지막으로 올라온 뒤에 받은 카드 — 랠름이 다시 묶어서 크기만 몇 바이트 다른 것
                 else:
                     changed = 1
             elif base is None:
@@ -2252,8 +2254,29 @@ def upd_eval(bid):
         db.x("UPDATE upd_src SET changed=?, base=? WHERE id=?", (changed, json.dumps(nb, ensure_ascii=False) if nb is not None else None, u["id"]))
 
 
+def card_at(bid):
+    """봇 카드를 마지막으로 올린 때 (유닉스 초, 없으면 0)."""
+    r = db.q("SELECT MAX(created) AS t FROM files WHERE bot_id=? AND kind='card'", (bid,))
+    try:
+        return datetime.fromisoformat(r[0]["t"]).timestamp() if r and r[0]["t"] else 0
+    except ValueError:
+        return 0
+
+
+def realm_date(uid):
+    """랠름에 마지막으로 올라온 때 (유닉스 초) — 카드 페이지 자료의 date(분 단위). 못 보면 None."""
+    try:
+        req = urllib.request.Request(f"https://realm.risuai.net/character/{uid}/__data.json", headers={"User-Agent": UA})
+        with urllib.request.urlopen(req, timeout=20) as r:
+            n = json.loads(r.read(4 << 20))["nodes"][1]["data"]
+        v = n[n[1]["date"]]
+        return int(v) * 60 if isinstance(v, int) and v > 0 else None
+    except Exception:
+        return None
+
+
 def realm_probe(uid):
-    """랠름 카드 크기만 — 받으러 가서 머리만 보고 끊음 (charx → png → json, 받기와 같은 순서)."""
+    """랠름 카드 크기만 — 받으러 가서 머리만 보고 끊음 (charx → png → json, 받기와 같은 순서). 올라온 날짜도 같이."""
     last = "랠름에서 크기를 못 봤어요"
     for kind, ext in (("charx-v3", "charx"), ("png-v3", "png"), ("json-v3", "json")):
         req = urllib.request.Request(f"https://realm.risuai.net/api/v1/download/{kind}/{uid}?non_commercial=true", headers={"User-Agent": UA})
@@ -2267,7 +2290,11 @@ def realm_probe(uid):
         with r:
             n = int(r.headers.get("Content-Length") or 0)
         if n:
-            return {"size": n, "ext": ext}
+            sig = {"size": n, "ext": ext}
+            d = realm_date(uid)
+            if d:
+                sig["date"] = d
+            return sig
     raise ValueError(last)
 
 
@@ -2413,7 +2440,7 @@ def upd_detail(bid):
                 c = db.q("""SELECT f.size FROM files f JOIN versions v ON v.id=f.version_id
                             WHERE v.bot_id=? AND v.current=1 AND f.kind='card' ORDER BY f.id DESC LIMIT 1""", (bid,))
                 old = c[0]["size"] if c else None
-            d.update(size=seen.get("size"), old=old)
+            d.update(size=seen.get("size"), old=old, date=seen.get("date"))
         else:
             had = {tuple(x) for x in base.get("files", [])}
             new = [x for x in seen.get("files", []) if tuple(x) not in had]
