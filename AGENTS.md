@@ -78,7 +78,7 @@ cd app; $env:DATA_DIR = "..\data"; python server.py   # 윈도우 PowerShell
 
 ### 파일
 - `app/server.py`: HTTP 서버(`ThreadingHTTPServer`) + SQLite. 맨 위 docstring에 API 목록이 있어요.
-  - 환경 변수: `DATA_DIR`(기본 `/data`) · `PORT`(8391) · `HOST`(127.0.0.1) · `MAX_UPLOAD_GB`(파일 하나 크기, 기본 2, 0 = 제한 없음 — 도커는 `.env`의 `BOTSHELF_MAX_UPLOAD_GB`). 올리기 크기 확인은 `upload_check()` 하나로(저장 공간 1GB 남김도 여기)
+  - 환경 변수: `DATA_DIR`(기본 `/data`) · `PORT`(8391) · `HOST`(127.0.0.1) · `MAX_UPLOAD_GB`(파일 하나 크기의 기본값, 기본 2, 0 = 제한 없음 — 도커는 `.env`의 `BOTSHELF_MAX_UPLOAD_GB`). 화면 설정(`settings.max_upload_gb`, `PUT /api/upload-limit`)이 있으면 그게 먼저 — `max_file()`. 올리기 크기 확인은 `upload_check()` 하나로(저장 공간 1GB 남김도 여기)
 - `app/index.html`: CSS · HTML · JS가 다 든 한 파일짜리 화면. 해시 라우팅(`#/all`, `#/b/<id>`, `#/c/<id>`, `#/shelf` …).
 - `app/rpack_map.bin`: 리스 모듈(.risum) 읽기 표 (THIRD_PARTY_NOTICES.md 참고).
 - `docker-compose.yml`: `python:3.12-slim` 이미지에 `app/`을 읽기 전용으로, `data/`를 쓰기용으로 붙여요. 이미지를 따로 빌드하지 않아요.

@@ -4,7 +4,7 @@
 혼자 쓰는 앱(계정·비밀번호 없음 — 내 컴퓨터나 Tailscale 같은 내 기기끼리만 열어 둘 것). 쓰기 요청은 X-BS: 1 헤더 필요(다른 사이트에서 몰래 보내는 요청 막기).
 환경 변수: DATA_DIR(기본 /data) · PORT(기본 8391) · HOST(기본 127.0.0.1 — 도커 안에서는 0.0.0.0)
           TRUST_GATEWAY=1(도커: 컨테이너 게이트웨이 = 이 컴퓨터로 봄) · RESET_AUTH=1(켤 때 잠금 풀기 — 비밀번호를 잊었을 때)
-          MAX_UPLOAD_GB(올릴 수 있는 파일 하나 크기, 기본 2 · 0이면 제한 없음 — 저장 공간이 모자라면 크기와 상관없이 막음)
+          MAX_UPLOAD_GB(올릴 수 있는 파일 하나 크기의 기본값, 기본 2 · 0이면 제한 없음 — 화면 설정에서 바꾸면 그게 먼저. 저장 공간이 모자라면 크기와 상관없이 막음)
 잠금: 끔 · 밖에서만(이 컴퓨터에서 바로 열 땐 그냥, 프록시·다른 기기로 오면 비밀번호) · 항상. 로그인은 30일 쿠키.
 
 데이터: SQLite(/data/botshelf.db) + 그림(/data/media) + 올린 원본(/data/bots/0012/v37/원래이름 · 자료는 /data/items/ · 봇마다 info.txt).
@@ -65,6 +65,7 @@ API (JSON):
   GET    /api/stats                      홈 숫자: 봇 수·상태별, 지금 버전 로어북 토큰·항목, 채팅 로그 토큰, 지금 버전 에셋 수 (토큰은 어림값)
   GET    /api/auth   PUT /api/auth {mode, current, password}   POST /api/auth/login {password}   POST /api/auth/logout
   PUT    /api/marks                      {chat_id, idx, on, memo, image, drop_image} 장면 표시
+  PUT    /api/upload-limit {gb}          올릴 수 있는 파일 하나 크기 (GB, 0 = 제한 없음, null = 기본값 MAX_UPLOAD_GB로)
   GET    /api/proton-pw   PUT /api/proton-pw {pw}   (X-BS) 프로톤 기본 암호 — 암호 걸린 링크에 따로 안 넣으면 이걸로 열어 봄 (빈 글이면 지움)
   POST   /api/arca/match {url, author, title, realm: [uuid]}   아카 바로 보내기로 온 글이 어느 봇 것인지 → [{id, name, why, strong}]
   GET    /api/updates                    업데이트 알림 {on, realm_at, proton_at, running, msg, sources: [확인할 곳]} (설정에서 켜야 돎)
@@ -123,7 +124,7 @@ def _max_upload():
     return int(gb * 1_000_000_000) if gb > 0 else 0
 
 
-MAX_FILE = _max_upload()   # 카드·모듈·자료 원본 하나 (0 = 제한 없음). 실수로 엄청 큰 파일을 올려 디스크를 채우지 않게 걸어 둔 것뿐이라 MAX_UPLOAD_GB로 바꿀 수 있음
+MAX_FILE = _max_upload()   # 카드·모듈·자료 원본 하나의 기본값 (0 = 제한 없음). 실수로 엄청 큰 파일을 올려 디스크를 채우지 않게 걸어 둔 것뿐 — 실제로는 max_file() (화면 설정이 먼저)
 FREE_MARGIN = 1_000_000_000  # 올린 뒤에도 data 디스크에 이만큼은 남겨 둠
 MAX_REMOTE = 40_000_000    # 소개글 그림 하나
 RANGE_CHUNK = 2_000_000
@@ -2814,12 +2815,31 @@ def basic_meta(m):
     return json.dumps(out, ensure_ascii=False) if out else ""
 
 
+def max_file():
+    """올릴 수 있는 파일 하나 크기 (바이트, 0 = 제한 없음) — 설정 화면에서 넣은 값, 없으면 MAX_UPLOAD_GB."""
+    v = setting("max_upload_gb")
+    try:
+        gb = float(v) if v != "" else None
+    except ValueError:
+        gb = None
+    return MAX_FILE if gb is None else int(gb * 1_000_000_000) if gb > 0 else 0
+
+
+def upload_info():
+    try:
+        free = shutil.disk_usage(DATA).free
+    except OSError:
+        free = None
+    return {"max": max_file(), "default": MAX_FILE, "mine": setting("max_upload_gb") != "", "free": free}
+
+
 def upload_check(n):
     """올릴 파일 크기 확인 — 괜찮으면 빈 글, 안 되면 이유."""
     if n <= 0:
         return "빈 파일은 올릴 수 없어요"
-    if MAX_FILE and n > MAX_FILE:
-        return f"파일은 {MAX_FILE / 1e9:g}GB까지 올릴 수 있어요 (MAX_UPLOAD_GB로 늘릴 수 있어요 — 도커는 .env의 BOTSHELF_MAX_UPLOAD_GB)"
+    mx = max_file()
+    if mx and n > mx:
+        return f"파일은 {mx / 1e9:g}GB까지 올릴 수 있어요 — 설정 › 올릴 수 있는 파일 크기에서 늘릴 수 있어요"
     try:
         free = shutil.disk_usage(DATA).free
     except OSError:
@@ -2883,6 +2903,7 @@ def state():
         "upd": db.q("SELECT COUNT(DISTINCT bot_id) AS n FROM upd_src WHERE changed=1")[0]["n"] if upd_on() else 0,
         "colors": sorted(COLORS),
         "proton_pw": bool(setting("proton_pw")),
+        "upload": upload_info(),
     }
 
 
@@ -2943,8 +2964,9 @@ class Handler(BaseHTTPRequestHandler):
     def pipe(self, r, extra):
         """바깥에서 받는 응답을 메모리에 쌓지 않고 1MB씩 그대로 넘김."""
         n = int(r.headers.get("Content-Length") or 0)
-        if MAX_FILE and n > MAX_FILE:
-            return self.send(413, {"error": "파일이 너무 커요"})
+        mx = max_file()
+        if mx and n > mx:
+            return self.send(413, {"error": f"파일이 너무 커요 ({mx / 1e9:g}GB까지 — 설정에서 늘릴 수 있어요)"})
         self.send_response(200)
         self.send_header("Content-Type", "application/octet-stream")
         for k, v in extra.items():
@@ -3706,6 +3728,15 @@ class Handler(BaseHTTPRequestHandler):
             p = parts[1:] if parts[:1] == ["api"] else None
             if p == ["upload"]:
                 return self.put_upload(params)
+            if p == ["upload-limit"]:  # {gb: 숫자 (0 = 제한 없음) | null = 기본값으로}
+                gb = self.body().get("gb")
+                if gb is None:
+                    db.x("DELETE FROM settings WHERE key='max_upload_gb'")
+                elif isinstance(gb, (int, float)) and not isinstance(gb, bool) and 0 <= gb <= 1_000_000:
+                    set_setting("max_upload_gb", f"{gb:g}")
+                else:
+                    return self.send(400, {"error": "0 이상의 숫자(GB)로 넣어 주세요"})
+                return self.send(200, {"ok": True, "state": state()})
             if p == ["proton-pw"]:
                 set_setting("proton_pw", str(self.body().get("pw") or "")[:200])
                 return self.send(200, {"ok": True, "state": state()})

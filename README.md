@@ -50,7 +50,7 @@ docker compose up -d
 
 - 포트를 바꾸려면 `.env.example`을 `.env`로 복사해서 `BOTSHELF_PORT`를 고치세요.
 - 리눅스에서 `data` 폴더에 쓸 수 없다는 오류가 나면 `.env`의 `BOTSHELF_UID`·`BOTSHELF_GID`를 `id -u`·`id -g` 값으로 맞추세요.
-- 파일 하나는 기본 2GB까지 올릴 수 있어요. 더 큰 파일을 올리려면 `.env`의 `BOTSHELF_MAX_UPLOAD_GB`를 바꾸고(0이면 제한 없음) `docker compose up -d` 하세요. 파이썬 방법은 `MAX_UPLOAD_GB=10`처럼 붙여 켜면 돼요. 크기와 상관없이 저장 공간이 1GB 아래로 남게 되면 막아요.
+- 파일 하나는 기본 2GB까지 올릴 수 있어요. 더 큰 파일은 **설정 › 올릴 수 있는 파일 크기**에서 늘리세요(제한 없음도 돼요). 크기와 상관없이 저장 공간이 1GB 아래로 남게 되면 막아요. 처음 기본값은 `.env`의 `BOTSHELF_MAX_UPLOAD_GB`(파이썬 방법은 `MAX_UPLOAD_GB`)로도 정할 수 있어요.
 
 ### 직접 하기 — 파이썬만
 

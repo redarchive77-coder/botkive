@@ -1144,11 +1144,12 @@ function settingsDialog() {
       ${row('ptypes', 'user', '페르소나 분류', '페르소나 위 칸', `${(st.ptypes || []).length}개`)}
       <p class="legend">자료</p>
       ${row('export', 'dl', '내보내기 · 들이기', '서재를 압축 파일 하나로 받기 · 받아 둔 파일 다시 들이기', '')}
+      ${row('upmax', 'box', '올릴 수 있는 파일 크기', '파일 하나 — 저장 공간이 모자라면 크기와 상관없이 막아요', upMaxText(st.upload))}
       ${row('asend', 'link', '아카 바로 보내기', '아카 글에서 북마크 한 번으로 — 새 봇 들이기 · 업데이트', '')}
       ${row('ppw', 'lock', '프로톤 기본 암호', '암호 걸린 프로톤 링크에 따로 안 넣으면 이걸로 열어요', st.proton_pw ? '넣어 둠' : '없음')}
       ${row('lock', 'lock', '잠금', '비밀번호를 언제 물을지', LOCK[(S.auth || {}).mode] || LOCK.off)}
     </div></div>`, 'narrow');
-  const open = {theme: themeDialog, lock: lockDialog, export: exportDialog, upd: updDialog, ppw: protonPwDialog, asend: arcaSendDialog,
+  const open = {theme: themeDialog, lock: lockDialog, export: exportDialog, upd: updDialog, ppw: protonPwDialog, asend: arcaSendDialog, upmax: upMaxDialog,
     statuses: () => labelDialog('statuses', route), itypes: () => labelDialog('itypes', route), stypes: () => labelDialog('stypes', route), ptypes: () => labelDialog('ptypes', route)};
   $$('.setr[data-s]', m).forEach(b => b.onclick = () => { m.close(); open[b.dataset.s](); });
   $('[data-sw=ibadge]', m).onclick = e => {
@@ -1189,6 +1190,35 @@ function arcaSendDialog() {
     </div>
     <footer><span class="note"></span><button class="btn" data-close>닫기</button></footer>`, 'narrow');
   $('#asBmk', m).onclick = e => { e.preventDefault(); toast('누르지 말고 북마크바로 끌어다 놓아 주세요'); };
+}
+// 올릴 수 있는 파일 하나 크기 (서버 설정, 0 = 제한 없음). 실수로 거대한 파일을 올려 디스크를 채우지 않게 거는 것뿐
+const gbText = b => b < 1e8 ? `${Math.max(1, Math.round(b / 1e6))}MB` : `${+(b / 1e9).toFixed(1)}GB`;
+const upMaxText = u => !u ? '' : u.max ? gbText(u.max) : '제한 없음';
+function upMaxDialog() {
+  const u = S.state.upload || {max: 2e9, default: 2e9, free: null};
+  const m = modal(`<header><h2>올릴 수 있는 파일 크기</h2>${xBtn}</header>
+    <div class="bd">
+      <p class="hint" style="margin:0">카드·모듈·자료 파일 <b>하나</b>의 크기 제한이에요. 실수로 아주 큰 파일을 올려 저장 공간을 채우지 않게 걸어 두는 거라, 큰 모듈을 쓰면 늘려도 돼요.</p>
+      <label class="field" style="margin-top:12px">최대 크기 (GB)<span class="row" style="flex-wrap:nowrap;gap:10px;align-items:center">
+        <input class="inp" id="umGb" type="number" min="0.1" step="0.5" inputmode="decimal" style="width:120px">
+        <label style="display:flex;gap:6px;align-items:center;cursor:pointer;white-space:nowrap"><input type="checkbox" id="umNone"> 제한 없음</label></span></label>
+      <p class="hint" style="margin:10px 0 0">${u.free != null ? `지금 남은 저장 공간 <b>${gbText(u.free)}</b> · ` : ''}크기와 상관없이 올린 뒤 남은 공간이 1GB보다 적어지는 파일은 막아요. 기본값은 ${upMaxText({max: u.default})}예요.</p>
+    </div>
+    <footer><button class="btn ghost" id="umDef" title="기본값 ${upMaxText({max: u.default})}">기본값으로</button><span class="note"></span><button class="btn" data-close>취소</button><button class="btn pri" id="umOk">저장</button></footer>`, 'narrow');
+  const gb = $('#umGb', m), none = $('#umNone', m);
+  gb.value = u.max ? +(u.max / 1e9).toFixed(1) : 2; none.checked = !u.max; gb.disabled = none.checked;
+  none.onchange = () => { gb.disabled = none.checked; if (!none.checked) gb.focus(); };
+  const save = async v => {
+    try { const d = await api('PUT', '/api/upload-limit', {gb: v}); S.state = d.state; m.close(); toast(v === null ? '기본값으로 되돌렸어요' : v ? `파일 하나 ${v}GB까지 올릴 수 있어요` : '크기 제한을 껐어요'); } catch (e) { fail(e); }
+  };
+  $('#umOk', m).onclick = () => {
+    if (none.checked) return save(0);
+    const v = parseFloat(gb.value);
+    if (!(v > 0)) { toast('0보다 큰 숫자를 넣어 주세요', true); return gb.focus(); }
+    save(v);
+  };
+  $('#umDef', m).onclick = () => save(null);
+  gb.onkeydown = e => { if (e.key === 'Enter' && !e.isComposing) $('#umOk', m).click(); };
 }
 async function protonPwDialog() {
   const m = modal(`<header><h2>프로톤 기본 암호</h2>${xBtn}</header>
