@@ -14,6 +14,7 @@ services:
       - HOST=0.0.0.0
       - TRUST_GATEWAY=1          # 이 컴퓨터에서 바로 연 요청을 알아보기 (잠금 '밖에서만' 모드)
       - RESET_AUTH=${BOTSHELF_RESET_AUTH:-}
+      - MAX_UPLOAD_GB=${BOTSHELF_MAX_UPLOAD_GB:-2}
       - TZ=${TZ:-Asia/Seoul}
     volumes:
       - ./app:/app:ro

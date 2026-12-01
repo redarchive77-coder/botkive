@@ -4,6 +4,7 @@
 혼자 쓰는 앱(계정·비밀번호 없음 — 내 컴퓨터나 Tailscale 같은 내 기기끼리만 열어 둘 것). 쓰기 요청은 X-BS: 1 헤더 필요(다른 사이트에서 몰래 보내는 요청 막기).
 환경 변수: DATA_DIR(기본 /data) · PORT(기본 8391) · HOST(기본 127.0.0.1 — 도커 안에서는 0.0.0.0)
           TRUST_GATEWAY=1(도커: 컨테이너 게이트웨이 = 이 컴퓨터로 봄) · RESET_AUTH=1(켤 때 잠금 풀기 — 비밀번호를 잊었을 때)
+          MAX_UPLOAD_GB(올릴 수 있는 파일 하나 크기, 기본 2 · 0이면 제한 없음 — 저장 공간이 모자라면 크기와 상관없이 막음)
 잠금: 끔 · 밖에서만(이 컴퓨터에서 바로 열 땐 그냥, 프록시·다른 기기로 오면 비밀번호) · 항상. 로그인은 30일 쿠키.
 
 데이터: SQLite(/data/botshelf.db) + 그림(/data/media) + 올린 원본(/data/bots/0012/v37/원래이름 · 자료는 /data/items/ · 봇마다 info.txt).
@@ -114,7 +115,16 @@ STORE_ROOTS = {"bots", "items", "loose", "tmp", "files", "personas"}  # 원본 �
 KST = timezone(timedelta(hours=9))
 KEEP_BACKUPS = 30
 MAX_BODY = 80_000_000      # 채팅 로그 JSON (그림은 빼고 글만 오니 이 정도면 충분)
-MAX_FILE = 2_000_000_000   # 카드·모듈·자료 원본
+def _max_upload():
+    try:
+        gb = float(os.environ.get("MAX_UPLOAD_GB") or 2)
+    except ValueError:
+        gb = 2
+    return int(gb * 1_000_000_000) if gb > 0 else 0
+
+
+MAX_FILE = _max_upload()   # 카드·모듈·자료 원본 하나 (0 = 제한 없음). 실수로 엄청 큰 파일을 올려 디스크를 채우지 않게 걸어 둔 것뿐이라 MAX_UPLOAD_GB로 바꿀 수 있음
+FREE_MARGIN = 1_000_000_000  # 올린 뒤에도 data 디스크에 이만큼은 남겨 둠
 MAX_REMOTE = 40_000_000    # 소개글 그림 하나
 RANGE_CHUNK = 2_000_000
 MEDIA_RE = r"[0-9a-f]{20}\.(?:webp|jpg|png|gif|mp4|webm)"
@@ -2804,6 +2814,21 @@ def basic_meta(m):
     return json.dumps(out, ensure_ascii=False) if out else ""
 
 
+def upload_check(n):
+    """올릴 파일 크기 확인 — 괜찮으면 빈 글, 안 되면 이유."""
+    if n <= 0:
+        return "빈 파일은 올릴 수 없어요"
+    if MAX_FILE and n > MAX_FILE:
+        return f"파일은 {MAX_FILE / 1e9:g}GB까지 올릴 수 있어요 (MAX_UPLOAD_GB로 늘릴 수 있어요 — 도커는 .env의 BOTSHELF_MAX_UPLOAD_GB)"
+    try:
+        free = shutil.disk_usage(DATA).free
+    except OSError:
+        return ""
+    if n + FREE_MARGIN > free:
+        return f"저장 공간이 모자라요 — 남은 곳 {free / 1e9:.1f}GB, 이 파일 {n / 1e9:.1f}GB"
+    return ""
+
+
 def current_version(bot_id, create=True):
     v = db.q("SELECT id FROM versions WHERE bot_id=? AND current=1", (bot_id,))
     if v:
@@ -2918,7 +2943,7 @@ class Handler(BaseHTTPRequestHandler):
     def pipe(self, r, extra):
         """바깥에서 받는 응답을 메모리에 쌓지 않고 1MB씩 그대로 넘김."""
         n = int(r.headers.get("Content-Length") or 0)
-        if n > MAX_FILE:
+        if MAX_FILE and n > MAX_FILE:
             return self.send(413, {"error": "파일이 너무 커요"})
         self.send_response(200)
         self.send_header("Content-Type", "application/octet-stream")
@@ -4084,8 +4109,8 @@ class Handler(BaseHTTPRequestHandler):
             return self.send(404, {"error": "이 폴더의 버전이 아니에요"})
         name = re.sub(r'[\x00-\x1f/\\]', "_", params.get("name") or "file").strip()[:200] or "file"
         n = int(self.headers.get("Content-Length", "0"))
-        if not 0 < n <= MAX_FILE:
-            return self.send(413, {"error": f"파일은 {MAX_FILE // 1_000_000_000}GB까지 올릴 수 있어요"})
+        if err := upload_check(n):
+            return self.send(413 if n > 0 else 400, {"error": err})
         TMP.mkdir(exist_ok=True)
         tmp = TMP / (secrets.token_hex(12) + ".part")
         left = n
@@ -4171,8 +4196,8 @@ class Handler(BaseHTTPRequestHandler):
         kind = params.get("kind") if params.get("kind") in KINDS else "etc"
         name = re.sub(r'[\x00-\x1f/\\]', "_", params.get("name") or "file").strip()[:200] or "file"
         n = int(self.headers.get("Content-Length", "0"))
-        if not 0 < n <= MAX_FILE:
-            return self.send(413, {"error": f"파일은 {MAX_FILE // 1_000_000_000}GB까지 올릴 수 있어요"})
+        if err := upload_check(n):
+            return self.send(413 if n > 0 else 400, {"error": err})
         fname = secrets.token_hex(12)
         TMP.mkdir(exist_ok=True)
         tmp = TMP / (fname + ".part")
