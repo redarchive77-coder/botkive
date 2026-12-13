@@ -322,7 +322,11 @@ class DB:
         for t in ("bots", "versions"):  # 기본 소개: 봇 공통 + 버전 전용
             if "basic" not in [r["name"] for r in self.c.execute(f"PRAGMA table_info({t})")]:
                 self.c.execute(f"ALTER TABLE {t} ADD COLUMN basic TEXT DEFAULT ''")
-            if "basic_meta" not in [r["name"] for r in self.c.execute(f"PRAGMA table_info({t})")]:  # 기본 소개의 원문 (JSON title·url·author·at)
+        for col in ("posted", "edited"):  # 소개글 원문의 작성일·수정일 (아카 글의 작성일·수정일 칸, 보관한 때는 at)
+            if col not in [r["name"] for r in self.c.execute("PRAGMA table_info(intros)")]:
+                self.c.execute(f"ALTER TABLE intros ADD COLUMN {col} TEXT DEFAULT ''")
+        for t in ("bots", "versions"):
+            if "basic_meta" not in [r["name"] for r in self.c.execute(f"PRAGMA table_info({t})")]:  # 기본 소개의 원문 (JSON title·url·author·at·posted·edited)
                 self.c.execute(f"ALTER TABLE {t} ADD COLUMN basic_meta TEXT DEFAULT ''")
         if "series" not in [r["name"] for r in self.c.execute("PRAGMA table_info(chats)")]:  # 채팅 시리즈 (같은 이야기의 여러 기록)
             self.c.execute("ALTER TABLE chats ADD COLUMN series TEXT DEFAULT ''")
@@ -1622,9 +1626,9 @@ def export_zip(out):
                     mv["basic"] = intro(d, "기본 소개", v["basic"])
                     if v["basic_meta"]:
                         mv["basic_meta"] = json.loads(v["basic_meta"])
-                for it in db.q("SELECT title, html, url, author, at FROM intros WHERE version_id=? ORDER BY sort, id", (v["id"],)):
+                for it in db.q("SELECT title, html, url, author, at, posted, edited FROM intros WHERE version_id=? ORDER BY sort, id", (v["id"],)):
                     if (it["html"] or "").strip():
-                        mv["intros"].append({k: it[k] for k in ("title", "url", "author", "at")} | {"file": intro(d, it["title"] or "소개글", it["html"])})
+                        mv["intros"].append({k: it[k] for k in ("title", "url", "author", "at", "posted", "edited")} | {"file": intro(d, it["title"] or "소개글", it["html"])})
                 mb["versions"].append(mv)
             if loose := [f for f in files if not f["version_id"]]:
                 d = slot(bdir, "버전 없이 둔 파일")
@@ -1996,8 +2000,9 @@ def _import_zip(z, job, made):
                 add_file(bid, vid, d, mf)
             for i, it in enumerate(lst(mv.get("intros"))):
                 if isinstance(it, dict) and (html := intro(d, it.get("file"))):
-                    db.x("INSERT INTO intros(version_id, title, html, url, author, at, sort) VALUES (?,?,?,?,?,?,?)",
-                         (vid, txt(it.get("title"), 200), html, txt(it.get("url"), 1000), txt(it.get("author"), 200), txt(it.get("at"), 40) or None, i + 1))
+                    db.x("INSERT INTO intros(version_id, title, html, url, author, at, sort, posted, edited) VALUES (?,?,?,?,?,?,?,?,?)",
+                         (vid, txt(it.get("title"), 200), html, txt(it.get("url"), 1000), txt(it.get("author"), 200), txt(it.get("at"), 40) or None, i + 1,
+                          txt(it.get("posted"), 40), txt(it.get("edited"), 40)))
         if cur or (cur := db.q("SELECT MAX(id) AS id FROM versions WHERE bot_id=?", (bid,))[0]["id"]):
             db.x("UPDATE versions SET current=1 WHERE id=?", (cur,))
         for mf in lst(mb.get("loose")):
@@ -2810,7 +2815,8 @@ def basic_meta(m):
         return ""
     url = str(m.get("url") or "").strip()
     out = {"title": str(m.get("title") or "").strip()[:300], "url": url[:300] if re.match(r"https?://", url) else "",
-           "author": str(m.get("author") or "").strip()[:100], "at": str(m.get("at") or "").strip()[:40]}
+           "author": str(m.get("author") or "").strip()[:100], "at": str(m.get("at") or "").strip()[:40],
+           "posted": str(m.get("posted") or "").strip()[:40], "edited": str(m.get("edited") or "").strip()[:40]}
     out = {k: v for k, v in out.items() if v}
     return json.dumps(out, ensure_ascii=False) if out else ""
 
@@ -3594,7 +3600,7 @@ class Handler(BaseHTTPRequestHandler):
                     return self.send(404, {"error": "글이 없어요"})
                 if src:  # 소개글을 그대로 기본 소개로 (이미 정리·그림 보관된 글)
                     html, ok, miss = src["html"], 0, 0
-                    meta = basic_meta({k: src[k] for k in ("title", "url", "author", "at")})
+                    meta = basic_meta({k: src[k] for k in ("title", "url", "author", "at", "posted", "edited")})
                 else:
                     raw = str(d.get("html") or "")
                     html, ok, miss = clean_intro(raw) if raw.strip() else ("", 0, 0)
@@ -3631,18 +3637,19 @@ class Handler(BaseHTTPRequestHandler):
                 else:
                     url, title, author, body = str(d.get("url") or "")[:300], str(d.get("title") or ""), str(d.get("author") or ""), str(d.get("html") or "")
                 html, ok, miss = clean_intro(body, url)
+                posted, edited = (str(d.get(k) or "").strip()[:40] for k in ("posted", "edited"))
                 old = intro_of(d.get("intro_id"), bid)
                 if old:  # 그 글을 새로 넣기
                     iid, vid = old["id"], old["version_id"]
-                    db.x("UPDATE intros SET title=?, html=?, url=?, author=?, at=? WHERE id=?",
-                         (title[:300] or old["title"], html, url, author[:100], now(), iid))
+                    db.x("UPDATE intros SET title=?, html=?, url=?, author=?, at=?, posted=?, edited=? WHERE id=?",
+                         (title[:300] or old["title"], html, url, author[:100], now(), posted, edited, iid))
                     self.gc_intro(old["html"])
                 else:
                     v = version_of(d.get("version_id"), bid)
                     vid = v["id"] if v else current_version(bid)
                     n = db.q("SELECT COALESCE(MAX(sort), 0) + 1 AS n FROM intros WHERE version_id=?", (vid,))[0]["n"]
-                    iid, _ = db.x("INSERT INTO intros(version_id, title, html, url, author, at, sort) VALUES (?,?,?,?,?,?,?)",
-                                  (vid, title[:300], html, url, author[:100], now(), n))
+                    iid, _ = db.x("INSERT INTO intros(version_id, title, html, url, author, at, sort, posted, edited) VALUES (?,?,?,?,?,?,?,?,?)",
+                                  (vid, title[:300], html, url, author[:100], now(), n, posted, edited))
                 db.x("UPDATE bots SET updated=? WHERE id=?", (now(), bid))
                 add_realm_link(bid, html)
                 return self.send(200, {"ok": True, "got": ok, "miss": miss, "version_id": vid, "intro_id": iid, "bot": bot_detail(bid)})

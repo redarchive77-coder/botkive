@@ -2113,7 +2113,7 @@ function arcaUpdate(pre) {
   arcaPane(m, $('#addPane', m), B, pre);
 }
 function arcaPane(m, pane, bot, pre) {
-  const art = {title: '', author: '', url: '', date: ''};
+  const art = {title: '', author: '', url: '', date: '', edited: ''};
   pane.innerHTML = `
     <div class="paste apaste" id="arPaste" contenteditable="true" data-ph="아카 글을 여기에 붙여넣기 (Ctrl+V)"></div>
     <p class="hint" style="margin:0">아카 글 화면에서 <b>Ctrl+A → Ctrl+C</b>로 통째로 복사해 붙여넣으면 본문만 골라요(접힌 곳까지는 <a class="bmk" id="arBmk" href="${h(BOOKMARKLET)}">📋 아카 본문 복사</a> 북마크로).
@@ -2184,14 +2184,14 @@ function arcaPane(m, pane, bot, pre) {
       e.preventDefault();
       box.focus();
       document.execCommand('selectAll'); document.execCommand('insertHTML', false, got.html);
-      Object.assign(art, {title: got.title, author: got.author, url: got.url, date: got.date});
+      Object.assign(art, {title: got.title, author: got.author, url: got.url, date: got.date, edited: got.edited || ''});
     }
     setTimeout(draw);
   };
   box.oninput = () => { clearTimeout(timer); timer = setTimeout(draw, 400); };
   const fill = got => {  // 아카 바로 보내기로 받은 글
     box.innerHTML = got.html;
-    Object.assign(art, {title: got.title, author: got.author, url: got.url, date: got.date});
+    Object.assign(art, {title: got.title, author: got.author, url: got.url, date: got.date, edited: got.edited || ''});
     setTimeout(draw);
   };
   if (pre) fill(pre);
@@ -2246,14 +2246,21 @@ function updateCheck(b, ctx, top, mainDir) {
   const cv = top && top.info.version, cur = b.versions.find(v => v.current) || b.versions[0];
   const same = cv && b.versions.find(v => (v.info && v.info.version) === cv || normName(v.name) === normName('v' + cv));
   const main = ctx.files.filter(x => x.dir === mainDir), dup = main.filter(x => x.have).length;
-  const post = ctx.art.url && b.versions.find(v => v.intros.some(i => i.url === ctx.art.url));
+  const saved = ctx.art.url ? b.versions.flatMap(v => v.intros.filter(i => i.url === ctx.art.url).map(i => ({v, i}))) : [];
+  const last = saved.sort((x, y) => (Date.parse(y.i.at) || 0) - (Date.parse(x.i.at) || 0))[0];
+  // 보관할 때 본 수정일(없으면 보관한 때)보다 지금 글의 수정일이 늦으면 고친 글
+  const seen = last && (last.i.edited || last.i.posted || last.i.at), ed = ctx.art.edited;
+  const changed = last && ed && Date.parse(ed) > (Date.parse(seen) || 0) + 60e3;
+  const post = last && !changed ? last.v : null;
   const warn = [];
   if (same) warn.push(`카드 버전 <b>v${h(cv)}</b>가 이미 <b>'${h(same.name)}'</b> 버전에 있어요`);
   if (main.length && dup === main.length) warn.push('받은 파일이 모두 이미 서재에 있어요');
   else if (dup) warn.push(`받은 파일 중 ${dup}개는 이미 있어서 빼 뒀어요`);
-  if (post) warn.push(`이 글은 이미 <b>'${h(post.name)}'</b> 버전 소개글로 보관돼 있어요`);
+  if (post) warn.push(`이 글은 이미 <b>'${h(post.name)}'</b> 버전 소개글로 보관돼 있어요${ed ? ' (그 뒤로 수정 없음)' : ''}`);
+  const upd = changed ? `이 글은 <b>'${h(last.v.name)}'</b> 버전 소개글로 보관한 뒤에 <b>수정됐어요</b> (${h(dayTime(ed).replace(/:\d\d$/, ''))}) — 바뀐 내용으로 새로 보관해요` : '';
+  if (upd && warn.length) warn.push(upd);
   if (warn.length) return {ok: false, html: (same || (main.length && dup === main.length) ? '새 버전이 아닌 것 같아요 — ' : '') + warn.join(' · ')};
-  return {ok: true, html: `새 버전이에요${cv ? ` — 카드 <b>v${h(cv)}</b>` : ''}${cur ? ` (지금 버전: <b>'${h(cur.name)}'</b>${cur.info && cur.info.version ? ` · 카드 v${h(cur.info.version)}` : ''})` : ''}`};
+  return {ok: true, html: `새 버전이에요${cv ? ` — 카드 <b>v${h(cv)}</b>` : ''}${cur ? ` (지금 버전: <b>'${h(cur.name)}'</b>${cur.info && cur.info.version ? ` · 카드 v${h(cur.info.version)}` : ''})` : ''}${upd ? ' · ' + upd : ''}`};
 }
 async function arcaStep2(m, ctx) {
   const dirs = [...new Set(ctx.files.map(x => x.dir))].sort((a, b) => (a ? 1 : 0) - (b ? 1 : 0) || b.localeCompare(a, 'ko', {numeric: true}));
@@ -2266,7 +2273,8 @@ async function arcaStep2(m, ctx) {
   const match = ctx.bot ? [] : (await api('POST', '/api/arca/match', {url: ctx.art.url, author: ctx.art.author, title: ctx.art.title, realm: realmIds}).catch(() => [])).filter(c => c.strong && !c.item);
   const name0 = ctx.bot ? ctx.bot.name : top && top.name || ctx.art.title || '';
   // 카드에 버전 이름이 없으면 게시글 날짜로 (날짜를 못 찾으면 오늘)
-  const postDay = day(ctx.art.date || new Date().toISOString()), ver0 = top && top.info.version ? 'v' + top.info.version : postDay;
+  const postAt = ctx.art.edited || ctx.art.date, postDay = day(postAt || new Date().toISOString()), ver0 = top && top.info.version ? 'v' + top.info.version : postDay;
+  const dates = [ctx.art.date && `${day(ctx.art.date)} 작성`, ctx.art.edited && `<b>${h(dayTime(ctx.art.edited).replace(/:\d\d$/, ''))} 수정</b>`].filter(Boolean).join(' · ');
   const chk = ctx.bot ? updateCheck(ctx.bot, ctx, top, mainDir) : null;
   $('#addBody', m).innerHTML = `
     <div class="addtop">
@@ -2283,7 +2291,8 @@ async function arcaStep2(m, ctx) {
           <label class="field" style="flex:2">들일 곳<select class="inp" id="arDest"></select></label>
           <label class="field" style="flex:1">버전 이름<input class="inp" id="arVer" maxlength="40" value="${h(ver0)}" placeholder="비우면 알아서"></label>
         </div>
-        ${top && top.info.version ? '' : `<p class="hint" style="margin:-8px 0 0">카드에 버전 이름이 없어서 ${ctx.art.date ? '게시글 날짜' : '게시글 날짜를 못 찾아 오늘 날짜'}(${h(postDay)})로 붙였어요</p>`}
+        ${dates ? `<p class="hint" style="margin:-8px 0 0">게시글 ${dates}</p>` : ''}
+        ${top && top.info.version ? '' : `<p class="hint" style="margin:-8px 0 0">카드에 버전 이름이 없어서 ${ctx.art.edited ? '게시글 수정일' : ctx.art.date ? '게시글 날짜' : '게시글 날짜를 못 찾아 오늘 날짜'}(${h(postDay)})로 붙였어요</p>`}
         ${chk ? `<div class="archk ${chk.ok ? 'ok' : 'warn'}">${ic(chk.ok ? 'star' : 'info', 16)}<span>${chk.html}</span></div>` : ''}
         <div id="arNew">
           <p class="legend">어느 폴더에 꽂을까요?<span>여러 곳에 같이 넣을 수 있어요</span></p><div class="ftiles" id="arFolders"></div>
@@ -2346,7 +2355,7 @@ async function arcaStep2(m, ctx) {
       let vid;
       if (dest === 'new' || mainFiles.length || !vids.size) {
         vid = (await api('POST', '/api/versions', {bot_id: bid, name: $('#arVer', m).value.trim(), info: main ? main.info : {}, current: true,
-          released: ctx.art.date ? day(ctx.art.date) : ''})).id;
+          released: postAt ? day(postAt) : ''})).id;
       }
       $('#arProg', m).hidden = false;
       for (const [i, x] of files.entries()) {
@@ -2356,7 +2365,8 @@ async function arcaStep2(m, ctx) {
       let miss = 0;
       if (introOn) {
         note.textContent = '소개글 그림 받는 중…';
-        const d = await api('POST', `/api/bots/${bid}/intro`, {html: ctx.html, version_id: vid, url: ctx.art.url, author: ctx.art.author, title: $('#arTitle', m).value.trim()});
+        const d = await api('POST', `/api/bots/${bid}/intro`, {html: ctx.html, version_id: vid, url: ctx.art.url, author: ctx.art.author, title: $('#arTitle', m).value.trim(),
+          posted: ctx.art.date, edited: ctx.art.edited});
         miss = d.miss || 0;
       }
       // 주요 링크: 아카 글 · 받은 곳 (이미 있는 주소는 건너뜀, 랠름은 하나만)
@@ -3283,7 +3293,7 @@ function tabIntro() {
   box.innerHTML = `<article class="article">
     <div class="ahead"><div style="min-width:0"><h2>${h(post.title || B.name + ' 소개')}</h2>
       <p class="meta">${[vs.length > 1 && `${h(shown.name)} 소개글`, post.author && `글쓴이 ${h(post.author)}`,
-        post.url && `<a href="${h(post.url)}" target="_blank" rel="noopener noreferrer">원문 보기</a>`, post.at && `${day(post.at)}에 보관`].filter(Boolean).join(' · ')}</p></div>
+        post.url && `<a href="${h(post.url)}" target="_blank" rel="noopener noreferrer">원문 보기</a>`, ...postDates(post)].filter(Boolean).join(' · ')}</p></div>
       <div class="row" style="flex-wrap:wrap;justify-content:flex-end"><button class="btn sm ghost" id="iName">${ic('edit', 14)}이름</button><button class="btn sm ghost" id="iNew">새로 넣기</button>
         <button class="btn sm ghost" id="iCopy">${ic('copy', 14)}내용 복사</button><button class="btn sm" id="iBasic">기본 소개로 옮기기</button>
         <button class="btn sm ghost danger" id="iDel" aria-label="이 글 지우기">${ic('trash', 15)}</button></div></div>
@@ -3341,6 +3351,8 @@ function tabIntro() {
     try { const d = await api('DELETE', `/api/intros/${post.id}`); B = d.bot; introPage = 'basic'; drawBot('intro'); } catch (e) { fail(e); }
   };
 }
+// 원문 날짜 줄: 작성일 · 수정일(고친 글만, 굵게) · 보관한 날
+const postDates = p => [p.posted && `${day(p.posted)} 작성`, p.edited && `<b>${h(dayTime(p.edited).replace(/:\d\d$/, ''))} 수정</b>`, p.at && `${day(p.at)}에 보관`];
 // 기본 소개 = 카드 속 제작자 노트. '# `ko`' 같은 줄로 언어가 나뉘어 있으면 위에 언어 단추(고른 언어는 기억)
 const LANG_NAME = {ko: '한국어', en: 'English', ja: '日本語', zh: '中文', 'zh-cn': '简体中文', 'zh-tw': '繁體中文', es: 'Español', fr: 'Français',
   de: 'Deutsch', ru: 'Русский', vi: 'Tiếng Việt', th: 'ไทย', id: 'Indonesia', pt: 'Português'};
@@ -3367,7 +3379,7 @@ function basicBox(box, v, notes, vname) {
   const mine = $('#bMine', box);
   const view = () => {
     const src = meta ? [meta.title && `<b>${h(meta.title)}</b>`, meta.author && `글쓴이 ${h(meta.author)}`,
-      meta.url && `<a href="${h(meta.url)}" target="_blank" rel="noopener noreferrer">원문 보기</a>`, meta.at && `${day(meta.at)}에 보관`].filter(Boolean).join(' · ') : '';
+      meta.url && `<a href="${h(meta.url)}" target="_blank" rel="noopener noreferrer">원문 보기</a>`, ...postDates(meta)].filter(Boolean).join(' · ') : '';
     mine.innerHTML = `<div class="cn-h"><h3>기본 소개<span class="meta" style="font-weight:500">${!text ? '직접 넣는 소개' : own && many ? `${h(v.name)} 전용` : many ? '모든 버전 공통' : '직접 넣은 소개'}</span></h3>
       <button class="btn sm ghost" id="basEdit">${ic('edit', 14)}${text ? '수정' : '넣기'}</button></div>
       ${src ? `<p class="meta bsrc">${src}</p>` : ''}
@@ -3408,7 +3420,7 @@ function basicBox(box, v, notes, vname) {
       e.preventDefault();
       pb.focus(); document.execCommand('selectAll'); document.execCommand('insertHTML', false, got.html);
       srcUrl = got.url;
-      nmeta = {title: got.title, url: got.url, author: got.author, at: new Date().toISOString()};
+      nmeta = {title: got.title, url: got.url, author: got.author, at: new Date().toISOString(), posted: got.date, edited: got.edited};
       toast(`글 화면 전체에서 본문만 골라 넣었어요${got.title ? ` — "${got.title}"` : ''}`);
     };
     if ($('#bFill', mine)) $('#bFill', mine).onclick = async () => {
@@ -3521,6 +3533,7 @@ function introImport(v, it) {
       <div class="row" style="margin-top:12px;justify-content:flex-end"><button class="btn sm ghost" id="iCancel">취소</button><button class="btn sm pri" id="iSave">붙여넣은 글 보관하기</button></div></div>
   </div>`;
   $('#iBmk').onclick = e => { e.preventDefault(); toast('이 단추를 북마크바로 끌어다 놓은 뒤, 아카 글 화면에서 눌러 주세요'); };
+  let pasted = {posted: '', edited: ''};  // 붙여넣은 아카 글의 작성일·수정일
   $('#iPaste').onpaste = e => {
     const got = pickArticle(e.clipboardData && e.clipboardData.getData('text/html'));
     if (!got) return;  // 일부만 드래그한 글 — 브라우저가 붙이는 대로
@@ -3530,6 +3543,7 @@ function introImport(v, it) {
     if (got.title && !$('#iTitle').value.trim()) $('#iTitle').value = got.title;
     if (got.url && !$('#iSrc').value.trim()) $('#iSrc').value = got.url;
     if (got.author && !$('#iWho').value.trim()) $('#iWho').value = got.author;
+    pasted = {posted: got.date || '', edited: got.edited || ''};
     const n = $('#iPasteNote'); n.hidden = false;
     n.textContent = `글 화면 전체에서 본문만 골라 넣었어요${got.title ? ` — "${got.title}"` : ''}`;
   };
@@ -3541,7 +3555,7 @@ function introImport(v, it) {
     try {
       const src = $('#iSrc').value.trim();
       const d = await api('POST', `/api/bots/${B.id}/intro`, {html, version_id: v ? v.id : undefined, intro_id: it ? it.id : undefined,
-        url: /^https?:\/\//.test(src) ? src : '', author: $('#iWho').value.trim(), title: $('#iTitle').value.trim()});
+        url: /^https?:\/\//.test(src) ? src : '', author: $('#iWho').value.trim(), title: $('#iTitle').value.trim(), ...pasted});
       const saved = d.bot.versions.flatMap(x => x.intros).find(x => x.id === d.intro_id);
       if (saved && saved.url && !d.bot.links.some(l => l.url === saved.url)) {  // 원문 주소는 주요 링크에도
         const l = await api('POST', '/api/links', {bot_id: B.id, url: saved.url, title: '아카 소개글', note: saved.title}).catch(() => null);
@@ -3573,9 +3587,14 @@ function pickArticle(raw) {
   const who = head && (head.querySelector('[data-filter]') || head.querySelector('.user-info'));
   const author = who ? (who.getAttribute('data-filter') || who.textContent).replace(/\s+/g, ' ').trim() : '';
   const link = [...doc.querySelectorAll('a[href]')].map(a => a.getAttribute('href')).find(u => /^https:\/\/arca\.live\/b\/[\w-]+\/\d+/.test(u || ''));
+  // 아카 글 정보 줄: <span class="date"><span class="head">작성일|수정일</span> … <time datetime></span> (수정일은 고친 글만)
+  const when = label => { for (const sp of doc.querySelectorAll('.article-info .date, .article-head .date')) {
+    const hd = sp.querySelector('.head'), t = sp.querySelector('time[datetime]');
+    if (hd && t && hd.textContent.trim() === label && !isNaN(Date.parse(t.getAttribute('datetime')))) return t.getAttribute('datetime'); } return ''; };
   const tm = doc.querySelector('.article-head time[datetime], .article-info time[datetime]');
-  const date = tm && !isNaN(Date.parse(tm.getAttribute('datetime'))) ? tm.getAttribute('datetime') : '';
-  return {html: body.innerHTML, title: title.slice(0, 200), author: author.slice(0, 60), url: link ? link.split(/[?#]/)[0] : '', date};
+  const date = when('작성일') || (tm && !isNaN(Date.parse(tm.getAttribute('datetime'))) ? tm.getAttribute('datetime') : '');
+  const edited = when('수정일');
+  return {html: body.innerHTML, title: title.slice(0, 200), author: author.slice(0, 60), url: link ? link.split(/[?#]/)[0] : '', date, edited: edited !== date ? edited : ''};
 }
 
 // 채팅 로그 탭
