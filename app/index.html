@@ -176,7 +176,6 @@ button{cursor:pointer}
 [data-lever]:empty{display:none}
 /* NSFW 표지 가리기: 건전 표지가 없으면 흐리게 */
 img.nsb{filter:blur(14px) saturate(.6);clip-path:inset(0 round 9px)}
-.mc-fan .nsf{display:grid;place-items:center;font-size:12px;font-weight:700;letter-spacing:.06em;color:rgba(255,255,255,.85)}
 .cv img.nsb{transform:scale(1.12)}
 .cv .nsl{position:absolute;left:8px;bottom:8px;font-size:11px;font-weight:700;letter-spacing:.04em;padding:3px 8px;border-radius:99px;background:rgba(0,0,0,.55);color:#fff}
 .mc-bg.nsb,.bgblur.nsb{filter:blur(70px) saturate(.5)}
@@ -2836,10 +2835,9 @@ async function viewMain() {
   const st = S.state;
   const playing = bots.filter(b => b.status === 'playing').length;
   const fan = l => {
-    const c = l.slice(0, 3);
-    // 흐린 표지는 부채꼴에선 번져 보여서 'NSFW' 딱지 카드로
-    return c.length ? `<div class="mc-fan">${c.map((b, i) => coverOf(b) && coverOf(b).blur ? `<span class="nsf" style="--i:${i - (c.length - 1) / 2};background:${tint(b.id)}">NSFW</span>`
-      : coverOf(b) ? covImg(coverOf(b), `style="--i:${i - (c.length - 1) / 2}"`)
+    // 건전 모드에서 흐려질 표지(NSFW 표시 + 건전 표지 없음)는 부채꼴에서 빼고 다음 봇으로
+    const c = l.filter(b => !(coverOf(b) || {}).blur).slice(0, 3);
+    return c.length ? `<div class="mc-fan">${c.map((b, i) => coverOf(b) ? covImg(coverOf(b), `style="--i:${i - (c.length - 1) / 2}"`)
       : `<span style="--i:${i - (c.length - 1) / 2};background:${tint(b.id)}">${h([...(b.name || '?')][0])}</span>`).join('')}</div>` : '';
   };
   const card = (href, name, color, l, extra = '') => {
@@ -2848,7 +2846,7 @@ async function viewMain() {
       <div class="mc-b"><div class="mc-e">아직 비어 있어요</div><div class="mc-s">봇 페이지의 "폴더 바꾸기"로 넣을 수 있어요</div>
       <div class="mc-f"><span>봇 0</span><b>열어 보기 →</b></div></div></a>`;
     const p = l.filter(b => b.status === 'playing').length, c = l.reduce((s, b) => s + b.chats, 0);
-    const bg = l.map(coverOf).find(Boolean);
+    const bg = l.map(coverOf).find(o => o && !o.blur);
     return `<a class="mcard" href="${href}" style="${sty}">${bg ? `<div class="mc-bg${bg.blur ? ' nsb' : ''}" style="background-image:url('/m/${h(bg.src)}')"></div>` : ''}${fan(l)}<div class="mc-shade"></div>
       <div class="mc-k"><i></i>${h(name)}</div>
       <div class="mc-b"><div class="mc-n">${l.length}<small>봇</small></div>
