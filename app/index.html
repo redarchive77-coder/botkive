@@ -175,7 +175,8 @@ button{cursor:pointer}
 .topbar .nslv[aria-checked=false] span:first-child,.topbar .nslv[aria-checked=true] span:last-child{display:inline}
 [data-lever]:empty{display:none}
 /* NSFW 표지 가리기: 건전 표지가 없으면 흐리게 */
-img.nsb{filter:blur(14px) saturate(.6)}
+img.nsb{filter:blur(14px) saturate(.6);clip-path:inset(0 round 9px)}
+.mc-fan .nsf{display:grid;place-items:center;font-size:12px;font-weight:700;letter-spacing:.06em;color:rgba(255,255,255,.85)}
 .cv img.nsb{transform:scale(1.12)}
 .cv .nsl{position:absolute;left:8px;bottom:8px;font-size:11px;font-weight:700;letter-spacing:.04em;padding:3px 8px;border-radius:99px;background:rgba(0,0,0,.55);color:#fff}
 .mc-bg.nsb,.bgblur.nsb{filter:blur(70px) saturate(.5)}
@@ -2836,7 +2837,9 @@ async function viewMain() {
   const playing = bots.filter(b => b.status === 'playing').length;
   const fan = l => {
     const c = l.slice(0, 3);
-    return c.length ? `<div class="mc-fan">${c.map((b, i) => coverOf(b) ? covImg(coverOf(b), `style="--i:${i - (c.length - 1) / 2}"`)
+    // 흐린 표지는 부채꼴에선 번져 보여서 'NSFW' 딱지 카드로
+    return c.length ? `<div class="mc-fan">${c.map((b, i) => coverOf(b) && coverOf(b).blur ? `<span class="nsf" style="--i:${i - (c.length - 1) / 2};background:${tint(b.id)}">NSFW</span>`
+      : coverOf(b) ? covImg(coverOf(b), `style="--i:${i - (c.length - 1) / 2}"`)
       : `<span style="--i:${i - (c.length - 1) / 2};background:${tint(b.id)}">${h([...(b.name || '?')][0])}</span>`).join('')}</div>` : '';
   };
   const card = (href, name, color, l, extra = '') => {
