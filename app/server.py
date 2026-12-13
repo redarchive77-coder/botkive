@@ -3849,6 +3849,13 @@ class Handler(BaseHTTPRequestHandler):
                     return self.send(404, {"error": "글이 없어요"})
                 if "title" in d:
                     db.x("UPDATE intros SET title=? WHERE id=?", (str(d["title"] or "").strip()[:300], i["id"]))
+                if "url" in d:  # 원문 주소 고치기 — 주요 링크에 예전 주소가 있으면 같이
+                    url = str(d["url"] or "").strip()[:300]
+                    if url and not re.match(r"https?://", url):
+                        return self.send(400, {"error": "주소는 https:// 로 시작해야 해요"})
+                    db.x("UPDATE intros SET url=? WHERE id=?", (url, i["id"]))
+                    if i["url"] and url and url != i["url"]:
+                        db.x("UPDATE links SET url=? WHERE bot_id=? AND url=?", (url, i["bot_id"], i["url"]))
                 return self.send(200, {"ok": True, "bot": bot_detail(i["bot_id"])})
             if p and len(p) == 2 and p[0] == "articles" and p[1].isdigit():
                 r = db.q("SELECT * FROM articles WHERE id=?", (int(p[1]),))

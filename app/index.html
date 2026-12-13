@@ -3378,7 +3378,7 @@ function tabIntro() {
     <div class="ahead"><div style="min-width:0"><h2>${h(post.title || B.name + ' 소개')}</h2>
       <p class="meta">${[vs.length > 1 && `${h(shown.name)} 소개글`, post.author && `글쓴이 ${h(post.author)}`,
         post.url && `<a href="${h(post.url)}" target="_blank" rel="noopener noreferrer">원문 보기</a>`, ...postDates(post)].filter(Boolean).join(' · ')}</p></div>
-      <div class="row" style="flex-wrap:wrap;justify-content:flex-end"><button class="btn sm ghost" id="iName">${ic('edit', 14)}이름</button><button class="btn sm ghost" id="iNew">새로 넣기</button>
+      <div class="row" style="flex-wrap:wrap;justify-content:flex-end"><button class="btn sm ghost" id="iName">${ic('edit', 14)}이름·주소</button><button class="btn sm ghost" id="iNew">새로 넣기</button>
         <button class="btn sm ghost" id="iCopy">${ic('copy', 14)}내용 복사</button><button class="btn sm" id="iBasic">기본 소개로 옮기기</button>
         <button class="btn sm ghost danger" id="iDel" aria-label="이 글 지우기">${ic('trash', 15)}</button></div></div>
     <div class="prose" id="prose">${post.html}</div></article>`;
@@ -3422,10 +3422,13 @@ function tabIntro() {
     };
   };
   $('#iName').onclick = () => {
-    const m = modal(`<header><h2>글 이름</h2>${xBtn}</header>
-      <div class="bd"><input class="inp" id="inT" value="${h(post.title)}" placeholder="예: 10월 업데이트 공지" maxlength="300"></div>
-      <footer><span class="note">탭에 보이는 이름이에요</span><button class="btn" data-close>취소</button><button class="btn pri" data-ok>저장</button></footer>`, 'narrow');
-    const go = async () => { try { const d = await api('PUT', `/api/intros/${post.id}`, {title: $('#inT', m).value}); B = d.bot; m.close(); drawBot('intro'); } catch (e) { fail(e); } };
+    const m = modal(`<header><h2>글 이름 · 원문 주소</h2>${xBtn}</header>
+      <div class="bd" style="display:flex;flex-direction:column;gap:12px">
+        <label class="field">글 이름<input class="inp" id="inT" value="${h(post.title)}" placeholder="예: 10월 업데이트 공지" maxlength="300"></label>
+        <label class="field">원문 주소<input class="inp" id="inU" value="${h(post.url || '')}" placeholder="https://arca.live/b/…" maxlength="300"></label>
+        <p class="hint" style="margin:0">이름은 탭에 보여요. 원문 주소를 바꾸면 주요 링크의 같은 주소도 같이 바뀌어요.</p></div>
+      <footer><span class="note"></span><button class="btn" data-close>취소</button><button class="btn pri" data-ok>저장</button></footer>`, 'narrow');
+    const go = async () => { try { const d = await api('PUT', `/api/intros/${post.id}`, {title: $('#inT', m).value, url: $('#inU', m).value.trim().split(/[?#]/)[0]}); B = d.bot; m.close(); drawBot('intro'); } catch (e) { fail(e); } };
     $('[data-ok]', m).onclick = go;
     $('#inT', m).onkeydown = e => { if (e.key === 'Enter' && !e.isComposing) go(); };
     $('#inT', m).focus();
@@ -3670,7 +3673,11 @@ function pickArticle(raw) {
   if (tEl) { const c = tEl.cloneNode(true); c.querySelectorAll('.badge,.category-badge').forEach(x => x.remove()); title = c.textContent.replace(/\s+/g, ' ').trim(); }
   const who = head && (head.querySelector('[data-filter]') || head.querySelector('.user-info'));
   const author = who ? (who.getAttribute('data-filter') || who.textContent).replace(/\s+/g, ' ').trim() : '';
-  const link = [...doc.querySelectorAll('a[href]')].map(a => a.getAttribute('href')).find(u => /^https:\/\/arca\.live\/b\/[\w-]+\/\d+/.test(u || ''));
+  // 이 글 주소: 아카의 '게시물 주소' 칸 → 없으면 본문 밖 첫 글 링크 (바로 보내기는 맨 끝에 글 주소를 붙여 보냄)
+  // 본문 속 링크(작가의 예전 글 등)는 이 글 주소가 아님 — 예전엔 페이지의 첫 링크를 잡아서 본문 링크가 들어가곤 했음
+  const isPost = u => /^https:\/\/arca\.live\/b\/[\w-]+\/\d+/.test(u || '');
+  const own = [...doc.querySelectorAll('.article-link a[href], a[title="게시물 주소"]')].map(a => a.getAttribute('href')).find(isPost);
+  const link = own || [...doc.querySelectorAll('a[href]')].filter(a => !a.closest('.article-content, .article-body')).map(a => a.getAttribute('href')).find(isPost);
   // 아카 글 정보 줄: <span class="date"><span class="head">작성일|수정일</span> … <time datetime></span> (수정일은 고친 글만)
   const when = label => { for (const sp of doc.querySelectorAll('.article-info .date, .article-head .date')) {
     const hd = sp.querySelector('.head'), t = sp.querySelector('time[datetime]');
