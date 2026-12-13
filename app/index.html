@@ -162,6 +162,14 @@ button{cursor:pointer}
 .bc:hover .cv{transform:translateY(-3px);box-shadow:0 14px 30px var(--shadow)}
 .cv{position:relative;aspect-ratio:2/3;border-radius:14px;overflow:hidden;background:var(--ph);display:grid;place-items:center;transition:transform .2s,box-shadow .2s;border:1px solid rgba(255,255,255,.04)}
 .cv img{width:100%;height:100%;object-fit:cover;display:block}
+/* NSFW 표지 가리기: 건전 표지가 없으면 흐리게 */
+img.nsb{filter:blur(14px) saturate(.6)}
+.cv img.nsb{transform:scale(1.12)}
+.cv .nsl{position:absolute;left:8px;bottom:8px;font-size:11px;font-weight:700;letter-spacing:.04em;padding:3px 8px;border-radius:99px;background:rgba(0,0,0,.55);color:#fff}
+.mc-bg.nsb,.bgblur.nsb{filter:blur(70px) saturate(.5)}
+.cvs{display:flex;gap:14px;flex-wrap:wrap}
+.cvs .slot{display:flex;flex-direction:column;gap:8px;width:150px}
+.cvs .slot b{font-size:13px}.cvs .slot .row{gap:6px}
 .cv .ph{font-family:var(--disp);font-size:52px;color:rgba(255,255,255,.75)}
 .where{position:absolute;left:8px;top:8px;display:inline-flex;align-items:center;gap:5px;padding:3px 8px;border-radius:999px;background:rgba(10,10,12,.72);backdrop-filter:blur(6px);font-size:11.5px;font-weight:600;color:#E4E1EA}
 .where i{width:7px;height:7px;border-radius:50%;background:var(--dot-off)}
@@ -1029,8 +1037,18 @@ function day(t) { const d = new Date(typeof t === 'number' ? t : Date.parse(t));
 function dayTime(t) { const d = new Date(typeof t === 'number' ? t : Date.parse(t)), p = n => String(n).padStart(2, '0'); return `${day(t)} ${p(d.getHours())}:${p(d.getMinutes())}:${p(d.getSeconds())}`; }
 function size(n) { return n > 1e9 ? (n / 1e9).toFixed(2) + 'GB' : n > 1e6 ? (n / 1e6).toFixed(1) + 'MB' : Math.max(1, Math.round(n / 1e3)) + 'KB'; }
 const tint = id => ['#3B4A3A', '#4A3B48', '#3A4250', '#4F4232', '#3E3A52', '#2F4A4A', '#50393A', '#45452F'][id % 8];
+// NSFW 표지 가리기 (이 기기만): 평소 표지에 NSFW 표시한 봇은 건전 표지로, 건전 표지가 없으면 흐리게
+function nsfwHide() { try { return localStorage.getItem('bs-nsfwhide') === '1'; } catch (e) { return false; } }
+function coverOf(b) {  // → {src, blur} | null  (채팅 목록 줄은 bot_cover · bot_nsfw · bot_cover_safe)
+  if (!b) return null;
+  const c = b.cover ?? b.bot_cover, safe = b.cover_safe ?? b.bot_cover_safe, nsfw = b.nsfw ?? b.bot_nsfw;
+  if (nsfw && nsfwHide()) return safe ? {src: safe} : c ? {src: c, blur: true} : null;
+  return c ? {src: c} : null;
+}
+const covImg = (o, more = '') => `<img src="/m/${h(o.src)}" alt=""${o.blur ? ' class="nsb"' : ''} ${more}>`;
 function cover(b, cls = '') {
-  const inner = b.cover ? `<img src="/m/${h(b.cover)}" alt="" loading="lazy">` : b.itype ? `<span class="ph pi">${ic(itIcon(b.itype), 48, 1.4)}</span>` : `<span class="ph">${h([...(b.name || '?')][0])}</span>`;
+  const o = coverOf(b);
+  const inner = o ? covImg(o, 'loading="lazy"') + (o.blur ? '<span class="nsl">NSFW</span>' : '') : b.itype ? `<span class="ph pi">${ic(itIcon(b.itype), 48, 1.4)}</span>` : `<span class="ph">${h([...(b.name || '?')][0])}</span>`;
   return `<div class="cv ${cls}" style="background:${tint(b.id || 0)}">${inner}`;
 }
 function folderChips(ids) {
@@ -1133,6 +1151,7 @@ function settingsDialog() {
     <div class="bd"><div class="sets">
       <p class="legend">보기</p>
       ${row('theme', 'palette', '테마·글꼴', '이 기기에만 저장돼요', `${h(themeName())} · ${h(fontName)}`)}
+      <button type="button" class="setr" role="switch" aria-checked="${nsfwHide()}" data-sw="nsfw">${ic('lock', 20)}<span class="tx"><b>NSFW 표지 가리기</b><small>NSFW로 표시한 봇은 건전 표지로, 없으면 흐리게 · 이 기기에만 저장돼요</small></span><span class="v"><i class="swt"></i></span></button>
       <button type="button" class="setr" role="switch" aria-checked="${introBadge()}" data-sw="ibadge">${ic('info', 20)}<span class="tx"><b>소개글 있음·없음 표시</b><small>서재 카드 왼쪽 위 · 이 기기에만 저장돼요</small></span><span class="v"><i class="swt"></i></span></button>
       <p class="legend">업데이트 알림</p>
       <button type="button" class="setr" role="switch" aria-checked="${!!st.upd_on}" data-sw="upd">${ic('bell', 20)}<span class="tx"><b>업데이트 알림</b><small>랠름·프로톤 폴더 링크를 하루 한 번 확인해서 '업데이트?'로 알려 줘요</small></span><span class="v"><i class="swt"></i></span></button>
@@ -1152,6 +1171,13 @@ function settingsDialog() {
   const open = {theme: themeDialog, lock: lockDialog, export: exportDialog, upd: updDialog, ppw: protonPwDialog, asend: arcaSendDialog, upmax: upMaxDialog,
     statuses: () => labelDialog('statuses', route), itypes: () => labelDialog('itypes', route), stypes: () => labelDialog('stypes', route), ptypes: () => labelDialog('ptypes', route)};
   $$('.setr[data-s]', m).forEach(b => b.onclick = () => { m.close(); open[b.dataset.s](); });
+  $('[data-sw=nsfw]', m).onclick = e => {
+    const on = !nsfwHide();
+    try { localStorage.setItem('bs-nsfwhide', on ? '1' : '0'); } catch (x) {}
+    e.currentTarget.setAttribute('aria-checked', on);
+    route();  // 보고 있던 화면을 바로 다시 그림
+    toast(on ? 'NSFW 표지를 가려요 — 봇 페이지의 "이름·표지 고치기"에서 봇마다 표시해요' : 'NSFW 표지를 그대로 보여요');
+  };
   $('[data-sw=ibadge]', m).onclick = e => {
     const on = !introBadge();
     try { localStorage.setItem('bs-ibadge', on ? '1' : '0'); } catch (x) {}
@@ -2312,7 +2338,7 @@ async function arcaStep2(m, ctx) {
   m.querySelector('.dlg').insertAdjacentHTML('beforeend', `<footer><span class="note" id="arNote"></span><button class="btn" data-close>취소</button><button class="btn pri" id="arOk">${ctx.bot ? '새 버전으로 넣기' : '서재에 꽂기'}</button></footer>`);
   if (ctx.bot) $('#arName', m).closest('.row').hidden = true;
   $('footer [data-close]', m).onclick = m.close;
-  const drawCv = () => { $('#arCv', m).innerHTML = ctx.bot && ctx.bot.cover ? `<img src="/m/${h(ctx.bot.cover)}" alt="">` : cover ? `<img src="${cover}" alt="">` : `<span class="ph">${h([...($('#arName', m).value || '?')][0])}</span>`; };
+  const drawCv = () => { $('#arCv', m).innerHTML = ctx.bot && coverOf(ctx.bot) ? covImg(coverOf(ctx.bot)) : cover ? `<img src="${cover}" alt="">` : `<span class="ph">${h([...($('#arName', m).value || '?')][0])}</span>`; };
   drawCv();
   $('#arCv', m).onclick = async () => { const [f] = await pick('image/*'); if (f) { cover = await shrink(f, 900); drawCv(); } };
   // 서재에 이름이 같은 봇이 있으면 그 봇에 새 버전으로 넣는 걸 먼저 권함
@@ -2785,7 +2811,7 @@ async function viewMain() {
   const playing = bots.filter(b => b.status === 'playing').length;
   const fan = l => {
     const c = l.slice(0, 3);
-    return c.length ? `<div class="mc-fan">${c.map((b, i) => b.cover ? `<img src="/m/${h(b.cover)}" alt="" style="--i:${i - (c.length - 1) / 2}">`
+    return c.length ? `<div class="mc-fan">${c.map((b, i) => coverOf(b) ? covImg(coverOf(b), `style="--i:${i - (c.length - 1) / 2}"`)
       : `<span style="--i:${i - (c.length - 1) / 2};background:${tint(b.id)}">${h([...(b.name || '?')][0])}</span>`).join('')}</div>` : '';
   };
   const card = (href, name, color, l, extra = '') => {
@@ -2794,8 +2820,8 @@ async function viewMain() {
       <div class="mc-b"><div class="mc-e">아직 비어 있어요</div><div class="mc-s">봇 페이지의 "폴더 바꾸기"로 넣을 수 있어요</div>
       <div class="mc-f"><span>봇 0</span><b>열어 보기 →</b></div></div></a>`;
     const p = l.filter(b => b.status === 'playing').length, c = l.reduce((s, b) => s + b.chats, 0);
-    const bg = l.find(b => b.cover);
-    return `<a class="mcard" href="${href}" style="${sty}">${bg ? `<div class="mc-bg" style="background-image:url('/m/${h(bg.cover)}')"></div>` : ''}${fan(l)}<div class="mc-shade"></div>
+    const bg = l.map(coverOf).find(Boolean);
+    return `<a class="mcard" href="${href}" style="${sty}">${bg ? `<div class="mc-bg${bg.blur ? ' nsb' : ''}" style="background-image:url('/m/${h(bg.src)}')"></div>` : ''}${fan(l)}<div class="mc-shade"></div>
       <div class="mc-k"><i></i>${h(name)}</div>
       <div class="mc-b"><div class="mc-n">${l.length}<small>봇</small></div>
         <div class="mc-s">${extra || [p ? `${h(STATUS.playing)} ${p}` : '', c ? `채팅 ${c}` : ''].filter(Boolean).join(' · ') || '&nbsp;'}</div>
@@ -2947,7 +2973,7 @@ function drawBot(tab) {
   if (tab !== 'lore' && tab !== 'assets') peekVer = null;  // 다른 탭에 다녀오면 소개 탭은 다시 지금 버전부터
   view.innerHTML = `<div class="wrap">
     <button class="backbtn" id="bBack">${ic('back', 16)}뒤로</button>
-    <section class="bhero">${b.cover ? `<div class="bgblur" style="background-image:url('/m/${h(b.cover)}')"></div>` : ''}
+    <section class="bhero">${coverOf(b) ? `<div class="bgblur${coverOf(b).blur ? ' nsb' : ''}" style="background-image:url('/m/${h(coverOf(b).src)}')"></div>` : ''}
       ${cover(b)}</div>
       <div style="flex:1;min-width:0">
         <h1>${h(b.name)}</h1>
@@ -3047,22 +3073,49 @@ async function saveBot(vals) {
   try { const d = await api('PUT', `/api/bots/${B.id}`, vals); Object.assign(B, d); return d; } catch (e) { fail(e); throw e; }
 }
 function editBot() {
-  let cov = null;
+  // 표지 두 칸: main = 평소 표지, safe = 건전 표지 (NSFW 표지 가리기를 켰을 때 대신). 칸마다 {src(보이는 것), data(바꿀 그림 data URL · '' = 빼기 · null = 그대로)}
+  let main = {src: B.cover ? `/m/${B.cover}` : '', data: null}, safe = {src: B.cover_safe ? `/m/${B.cover_safe}` : '', data: null}, swapped = false, nsfw = !!B.nsfw;
   const m = modal(`<header><h2>이름·표지 고치기</h2>${xBtn}</header>
-    <div class="bd"><div class="addtop">
-      <div class="cv" id="eCv" style="background:${tint(B.id)};width:150px;cursor:pointer" title="표지 바꾸기">${B.cover ? `<img src="/m/${h(B.cover)}" alt="">` : `<span class="ph">${h([...B.name][0])}</span>`}</div>
-      <div style="flex:1;display:flex;flex-direction:column;gap:14px">
+    <div class="bd" style="display:flex;flex-direction:column;gap:18px">
+      <div style="display:flex;flex-direction:column;gap:14px">
         <label class="field">이름<input class="inp" id="eName" value="${h(B.name)}"></label>
         <label class="field">만든 사람<input class="inp" id="eWho" value="${h(B.creator)}"></label>
-        <button class="btn sm" id="eCvBtn" style="align-self:flex-start">${ic('img', 16)}표지 그림 고르기</button>
-      </div></div></div>
+      </div>
+      <div class="cvs" id="eCvs"></div>
+      <button type="button" class="tog" id="eNsfw" aria-pressed="${nsfw}" style="align-self:flex-start"><i></i>평소 표지가 NSFW예요</button>
+      <p class="hint" style="margin:-10px 0 0">설정의 <b>NSFW 표지 가리기</b>를 켠 기기에서는 건전 표지로 보여요. 건전 표지가 없으면 흐리게 보여요.</p>
+    </div>
     <footer><span class="note"></span><button class="btn" data-close>취소</button><button class="btn pri" data-ok>저장</button></footer>`, 'narrow');
-  const choose = async () => { const [f] = await pick('image/*'); if (!f) return; cov = await shrink(f, 900); $('#eCv', m).innerHTML = `<img src="${cov}" alt="">`; };
-  $('#eCv', m).onclick = choose; $('#eCvBtn', m).onclick = choose;
-  $('[data-ok]', m).onclick = async () => {
-    await saveBot({name: $('#eName', m).value, creator: $('#eWho', m).value, cover: cov || undefined});
-    m.close(); loadState(); drawBot(curTab());
+  const slotHtml = (k, title, s) => `<div class="slot"><b>${title}</b>
+      <div class="cv" style="background:${tint(B.id)};width:150px">${s.src ? `<img src="${h(s.src)}" alt="">` : `<span class="ph" style="font-size:15px">없음</span>`}</div>
+      <div class="row"><button type="button" class="btn sm" data-up="${k}">${ic('img', 14)}올리기</button><button type="button" class="btn sm" data-as="${k}">에셋에서</button></div>
+      ${s.src ? `<button type="button" class="btn sm ghost" data-rm="${k}" style="align-self:flex-start">빼기</button>` : ''}</div>`;
+  const draw = () => {
+    $('#eCvs', m).innerHTML = slotHtml('main', '평소 표지', main) + `<button type="button" class="btn sm ghost" id="eSwap" title="두 표지 서로 바꾸기" style="align-self:center" ${main.src || safe.src ? '' : 'disabled'}>⇄ 바꾸기</button>` + slotHtml('safe', '건전 표지', safe);
+    $$('[data-up]', m).forEach(b => b.onclick = async () => { const [f] = await pick('image/*'); if (f) set(b.dataset.up, await shrink(f, 900)); });
+    $$('[data-as]', m).forEach(b => b.onclick = () => assetPick(async src => set(b.dataset.as, await shrink(await (await fetch(src)).blob(), 900))));
+    $$('[data-rm]', m).forEach(b => b.onclick = () => set(b.dataset.rm, ''));
+    $('#eSwap', m).onclick = () => { [main, safe] = [safe, main]; swapped = !swapped; draw(); };
   };
+  const set = (k, data) => { const s = k === 'main' ? main : safe; s.data = data; s.src = data; draw(); };
+  $('#eNsfw', m).onclick = e => { nsfw = !nsfw; e.currentTarget.setAttribute('aria-pressed', nsfw); };
+  draw();
+  $('[data-ok]', m).onclick = async () => {
+    const v = {name: $('#eName', m).value, creator: $('#eWho', m).value, nsfw};
+    if (swapped) v.swap_covers = true;  // 서버가 먼저 바꾸고, 아래 그림은 바뀐 자리에 넣음
+    if (main.data !== null) v.cover = main.data;
+    if (safe.data !== null) v.cover_safe = safe.data;
+    await saveBot(v);
+    m.close(); loadState(); viewBot(B.id, curTab());
+  };
+}
+// 이 봇 카드·모듈 안 에셋에서 그림 하나 고르기 (지금 버전 파일부터, 없으면 봇의 모든 카드·모듈)
+function assetPick(onPick) {
+  const cv = curVer(), all = B.files.filter(f => f.kind === 'card' || f.kind === 'module');
+  const files = cv && all.some(f => f.version_id === cv.id) ? all.filter(f => f.version_id === cv.id) : all;
+  if (!files.length) return toast('카드나 모듈 파일이 없어서 에셋을 못 골라요', true);
+  const m = modal(`<header><h2>에셋에서 표지 고르기</h2><span>${h(B.name)}</span>${xBtn}</header><div class="bd" id="apBody"></div>`);
+  assetView($('#apBody', m), files, a => { m.close(); onPick(a.src); });
 }
 const curTab = () => (location.hash.split('/')[3] || 'intro');
 function drawAside() {
@@ -3172,7 +3225,7 @@ async function loreView(el, files) {
   $('#pkQ', el).oninput = draw;
   draw();
 }
-async function assetView(el, files) {
+async function assetView(el, files, onPick) {
   el.innerHTML = '<p class="hint">파일에서 에셋 목록을 읽는 중…</p>';
   const res = await Promise.all(files.map(f => api('GET', `${fbase(f)}/assets`).then(d => ({f, d}), e => ({f, err: e.message}))));
   const groups = [], all = [];
@@ -3215,6 +3268,7 @@ async function assetView(el, files) {
   $('#pkG', el).onclick = e => {
     const t = e.target.closest('.at'); if (!t) return;
     const a = list[+t.dataset.k];
+    if (onPick) { if (VID.test(a.ext) || AUD.test(a.ext)) return toast('그림만 고를 수 있어요', true); return onPick(a); }
     if (VID.test(a.ext) || AUD.test(a.ext)) window.open(a.src, '_blank', 'noopener'); else lightbox(a.src);
   };
   draw();
@@ -3696,7 +3750,7 @@ function chatSeries(c, after) {
 }
 function chatRow(c, withBot, acts, ep) {
   const range = c.first_at ? (day(c.first_at) === day(c.last_at) ? day(c.first_at) : `${day(c.first_at)} ~ ${day(c.last_at)}`) : day(c.created) + '에 올림';
-  const row = `<a class="ch" href="#/c/${c.id}">${withBot ? cover({id: c.bot_id, name: c.bot_name, cover: c.bot_cover}) + '</div>' : `<span class="fi" style="width:46px;height:46px">${ic('chat', 20)}</span>`}
+  const row = `<a class="ch" href="#/c/${c.id}">${withBot ? cover({id: c.bot_id, name: c.bot_name, cover: c.bot_cover, nsfw: c.bot_nsfw, cover_safe: c.bot_cover_safe}) + '</div>' : `<span class="fi" style="width:46px;height:46px">${ic('chat', 20)}</span>`}
     <div style="min-width:0"><b>${ep != null ? `<span class="ep">${ep}화</span>` : ''}${h(c.title)}</b><span class="meta">${withBot ? `<span>${h(c.bot_name)}</span>` : ''}${withBot && c.series ? `<span>${ic('folder', 12)} ${h(c.series)}</span>` : ''}${c.persona_name ? `<span title="페르소나">${ic('user', 12)} ${h(pname({name: c.persona_name, label: c.persona_label}))}</span>` : ''}<span>메시지 ${c.count}</span><span>${range}</span></span>
     ${c.memo ? `<span class="meta" style="display:block;overflow:hidden;text-overflow:ellipsis;white-space:nowrap">${h(c.memo)}</span>` : ''}</div>
     ${c.marks ? `<span class="star">★ ${c.marks}</span>` : ''}</a>`;
@@ -4470,7 +4524,7 @@ async function viewChat(id, jump = 0) {  // jump: 보여 줄 메시지 번호 (#
   chatAssets = {bot: C.bot_id, map: assets};
   const marks = new Map(C.marks.map(m => [m.idx, m]));
   let mode = 'all';
-  const bot = {id: C.bot_id, name: C.bot_name, cover: C.bot_cover};
+  const bot = {id: C.bot_id, name: C.bot_name, cover: C.bot_cover, nsfw: C.bot_nsfw, cover_safe: C.bot_cover_safe};
   const per = C.persona_id ? {id: C.persona_id, name: C.persona_name, label: C.persona_label, image: C.persona_image} : null;
   const sr = C.series ? seriesSort(siblings.filter(c => c.series === C.series)) : [], at = sr.findIndex(c => c.id === C.id);
   const prev = at > 0 ? sr[at - 1] : null, next = at >= 0 && at < sr.length - 1 ? sr[at + 1] : null;
@@ -5194,7 +5248,7 @@ function drawPersona(vid) {
           ${g.versions.length > 1 && x.id !== g.versions[0].id ? `<button class="btn sm" id="pxFirst" title="맨 앞 버전 = 폴더 표지">${ic('star', 16)}대표로</button>` : ''}</div>
         <button class="btn sm ghost danger vdel" id="pxDel">${ic('trash', 16)}${g.versions.length > 1 ? '이 버전 지우기' : '지우기'}</button></div>
       <div class="box"><h3>${ic('user', 16)}기본으로 쓰는 봇</h3>
-        ${x.bots.length ? `<div class="sbl">${x.bots.map(b => `<a href="#/b/${b.id}" class="sbr">${b.cover ? `<img src="/m/${h(b.cover)}" alt="" loading="lazy">` : `<span class="sph">${first(b.name)}</span>`}<span class="sbn">${h(b.name)}</span></a>`).join('')}</div>`
+        ${x.bots.length ? `<div class="sbl">${x.bots.map(b => `<a href="#/b/${b.id}" class="sbr">${coverOf(b) ? covImg(coverOf(b), 'loading="lazy"') : `<span class="sph">${first(b.name)}</span>`}<span class="sbn">${h(b.name)}</span></a>`).join('')}</div>`
           : '<p class="hint">봇 페이지 오른쪽에서 기본 페르소나로 정해 두면, 그 봇에 새로 올리는 채팅 로그에 이 버전이 붙어요.</p>'}</div>
       ${x.memo ? `<div class="box"><h3>메모</h3><div class="memo-pre" style="max-height:none;-webkit-mask-image:none">${h(x.memo)}</div></div>` : ''}
     </aside></div>
@@ -5756,7 +5810,7 @@ function drawStyle() {
         <button class="btn sm" id="syVEdit">${ic('edit', 16)}고치기</button>
         ${v.id ? `<button class="btn sm ghost danger vdel" id="syVDel">${ic('trash', 16)}이 변형 지우기</button>` : ''}</div>
       <div class="box"><h3>${ic('link', 16)}이 그림체를 쓰는 봇<button class="ib" id="syBot" aria-label="봇 잇기" title="봇 잇기">${ic('plus', 16)}</button></h3>
-        ${x.bots.length ? `<div class="sbl">${x.bots.map(b => `<div class="sbr"><a href="#/b/${b.id}" class="sbr">${b.cover ? `<img src="/m/${h(b.cover)}" alt="" loading="lazy">` : `<span class="sph">${h([...(b.name || '?')][0])}</span>`}<span class="sbn">${h(b.name)}</span></a>
+        ${x.bots.length ? `<div class="sbl">${x.bots.map(b => `<div class="sbr"><a href="#/b/${b.id}" class="sbr">${coverOf(b) ? covImg(coverOf(b), 'loading="lazy"') : `<span class="sph">${h([...(b.name || '?')][0])}</span>`}<span class="sbn">${h(b.name)}</span></a>
           <span class="srole ${b.role}">${SROLE[b.role]}</span><button class="ib" data-unb="${b.id}" aria-label="잇기 풀기" title="잇기 풀기">${ic('x', 14)}</button></div>`).join('')}</div>`
           : '<p class="hint">이 그림체가 공식인 봇이나, 어울리는 봇을 이어 두세요.</p>'}</div>
       ${v.memo ? `<div class="box"><h3>이 변형 메모</h3><div class="memo-pre" style="max-height:none;-webkit-mask-image:none">${h(v.memo)}</div></div>` : ''}

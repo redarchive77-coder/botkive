@@ -66,6 +66,7 @@ API (JSON):
   GET    /api/auth   PUT /api/auth {mode, current, password}   POST /api/auth/login {password}   POST /api/auth/logout
   PUT    /api/marks                      {chat_id, idx, on, memo, image, drop_image} 장면 표시
   PUT    /api/upload-limit {gb}          올릴 수 있는 파일 하나 크기 (GB, 0 = 제한 없음, null = 기본값 MAX_UPLOAD_GB로)
+  PUT    /api/bots/<id> {nsfw, cover_safe(data URL|''), swap_covers, cover('' = 빼기)}  NSFW 표지 · 건전 표지 (가리기는 화면 설정, 기기마다)
   GET    /api/proton-pw   PUT /api/proton-pw {pw}   (X-BS) 프로톤 기본 암호 — 암호 걸린 링크에 따로 안 넣으면 이걸로 열어 봄 (빈 글이면 지움)
   POST   /api/arca/match {url, author, title, realm: [uuid]}   아카 바로 보내기로 온 글이 어느 봇 것인지 → [{id, name, why, strong}]
   GET    /api/updates                    업데이트 알림 {on, realm_at, proton_at, running, msg, sources: [확인할 곳]} (설정에서 켜야 돎)
@@ -170,7 +171,7 @@ CSP = ("default-src 'self'; script-src 'self' 'unsafe-inline'; style-src 'self' 
        "font-src https://fonts.gstatic.com https://cdn.jsdelivr.net https://hangeul.pstatic.net; img-src 'self' data: blob:; media-src 'self' blob:; connect-src 'self'; "
        "frame-ancestors 'none'; base-uri 'none'; form-action 'none'")
 
-BOT_FIELDS = {"name": str, "creator": str, "status": str, "itype": str, "in_risu": bool, "inbox": bool, "memo": str, "info": dict, "upd_skip": bool,
+BOT_FIELDS = {"name": str, "creator": str, "status": str, "itype": str, "in_risu": bool, "inbox": bool, "memo": str, "info": dict, "upd_skip": bool, "nsfw": bool,
               "intro_url": str, "intro_title": str, "intro_author": str}
 JSON_COLS = {"info"}
 
@@ -348,6 +349,9 @@ class DB:
         if "scope" not in [r["name"] for r in self.c.execute("PRAGMA table_info(folders)")]:  # 서재 폴더(bot) · 자료함 폴더(item)
             self.c.execute("ALTER TABLE folders ADD COLUMN scope TEXT DEFAULT 'bot'")
         for t in ("bots", "folders"):  # 업데이트 안 봐도 됨 (봇 하나 · 폴더째)
+            if t == "bots" and "nsfw" not in [r["name"] for r in self.c.execute("PRAGMA table_info(bots)")]:  # 평소 표지가 NSFW · 가릴 때 대신 보일 건전 표지
+                self.c.execute("ALTER TABLE bots ADD COLUMN nsfw INTEGER DEFAULT 0")
+                self.c.execute("ALTER TABLE bots ADD COLUMN cover_safe TEXT")
             if "upd_skip" not in [r["name"] for r in self.c.execute(f"PRAGMA table_info({t})")]:
                 self.c.execute(f"ALTER TABLE {t} ADD COLUMN upd_skip INTEGER DEFAULT 0")
         if not self.c.execute("SELECT 1 FROM stypes LIMIT 1").fetchone():
@@ -509,11 +513,11 @@ def gc_intro(old_html):
     """예전 소개글에만 있던 그림 파일 정리 (다른 소개글·아카 글·표지·장면이 쓰면 남김)."""
     for n in set(intro_media(old_html)):
         like = f"%/m/{n}%"
-        used = db.q("""SELECT 1 FROM bots WHERE intro_html LIKE ? OR basic LIKE ? OR cover=?
+        used = db.q("""SELECT 1 FROM bots WHERE intro_html LIKE ? OR basic LIKE ? OR cover=? OR cover_safe=?
                        UNION SELECT 1 FROM versions WHERE intro_html LIKE ? OR basic LIKE ?
                        UNION SELECT 1 FROM intros WHERE html LIKE ? UNION SELECT 1 FROM articles WHERE html LIKE ?
                        UNION SELECT 1 FROM marks WHERE image=? UNION SELECT 1 FROM bimages WHERE image=? LIMIT 1""",
-                    (like, like, n, like, like, like, like, n, n))
+                    (like, like, n, n, like, like, like, like, n, n))
         if not used:
             drop_media(n)
 
@@ -1168,7 +1172,7 @@ def style_detail(id):
             except ValueError:
                 v[k] = empty
     s["folders"] = [x["folder_id"] for x in db.q("SELECT folder_id FROM style_folders WHERE style_id=?", (id,))]
-    s["bots"] = db.q("""SELECT b.id, b.name, b.cover, bs.role FROM bot_styles bs JOIN bots b ON b.id=bs.bot_id
+    s["bots"] = db.q("""SELECT b.id, b.name, b.cover, b.nsfw, b.cover_safe, bs.role FROM bot_styles bs JOIN bots b ON b.id=bs.bot_id
                         WHERE bs.style_id=? ORDER BY bs.role='official' DESC, b.name""", (id,))
     return s
 
@@ -1343,7 +1347,7 @@ def persona_detail(id):
     if not p:
         return None
     p = p[0]
-    p["bots"] = db.q("SELECT id, name, cover FROM bots WHERE persona_id=? ORDER BY name", (id,))
+    p["bots"] = db.q("SELECT id, name, cover, nsfw, cover_safe FROM bots WHERE persona_id=? ORDER BY name", (id,))
     p["chats"] = chat_list(persona=id)
     return p
 
@@ -1602,6 +1606,12 @@ def export_zip(out):
                 arc = slot(bdir, "표지." + b["cover"].rsplit(".", 1)[1])
                 media(arc, b["cover"])
                 mb["cover"] = arc.rsplit("/", 1)[1]
+            if b["cover_safe"]:
+                arc = slot(bdir, "건전 표지." + b["cover_safe"].rsplit(".", 1)[1])
+                media(arc, b["cover_safe"])
+                mb["cover_safe"] = arc.rsplit("/", 1)[1]
+            if b["nsfw"]:
+                mb["nsfw"] = True
             if (b["basic"] or "").strip():  # 모든 버전 공통 기본 소개
                 mb["basic"] = intro(bdir, "기본 소개", b["basic"])
                 if b["basic_meta"]:
@@ -1972,6 +1982,9 @@ def _import_zip(z, job, made):
                                    if re.fullmatch(r"[0-9a-f]{12}", str(k)) and v in RX_MODES})}
         if mb.get("cover"):
             vals["cover"] = media(f"{bdir}/{mb['cover']}")
+        if mb.get("cover_safe"):
+            vals["cover_safe"] = media(f"{bdir}/{mb['cover_safe']}")
+        vals["nsfw"] = 1 if mb.get("nsfw") else 0
         if mb.get("basic"):
             vals["basic"] = intro(bdir, mb["basic"])
             vals["basic_meta"] = basic_meta(mb.get("basic_meta"))
@@ -2109,7 +2122,7 @@ def clean_tags(v):
 
 
 def bot_summaries(folder=None, items=False):
-    sql = """SELECT b.id, b.name, b.creator, b.status, b.itype, b.in_risu, b.inbox, b.cover, b.updated, b.opened, b.created, b.tags, b.persona_id,
+    sql = """SELECT b.id, b.name, b.creator, b.status, b.itype, b.in_risu, b.inbox, b.cover, b.nsfw, b.cover_safe, b.updated, b.opened, b.created, b.tags, b.persona_id,
                (SELECT COUNT(*) FROM chats c WHERE c.bot_id=b.id) AS chats,
                (SELECT COUNT(*) FROM files f WHERE f.bot_id=b.id) AS files,
                (SELECT MAX(COALESCE(c.updated, c.created)) FROM chats c WHERE c.bot_id=b.id) AS chat_at,
@@ -2433,7 +2446,7 @@ def arca_match(d):
                 add(b["id"], "같은 작성자 · 제목에 봇 이름", True)
             else:
                 add(b["id"], "같은 작성자", False)
-    names = {r["id"]: r for r in db.q(f"SELECT id, name, cover, itype FROM bots WHERE id IN ({','.join('?' * len(out)) or 'NULL'})", tuple(out))}
+    names = {r["id"]: r for r in db.q(f"SELECT id, name, cover, nsfw, cover_safe, itype FROM bots WHERE id IN ({','.join('?' * len(out)) or 'NULL'})", tuple(out))}
     rows = [{"id": k, "name": names[k]["name"], "cover": names[k]["cover"], "item": bool(names[k]["itype"]), "why": w, "strong": s}
             for k, (w, s) in out.items() if k in names]
     return sorted(rows, key=lambda x: (not x["strong"], x["name"]))[:20]
@@ -2867,7 +2880,7 @@ def current_version(bot_id, create=True):
 
 def chat_list(bot_id=None, persona=None):
     sql = """SELECT c.id, c.bot_id, c.title, c.memo, c.source, c.count, c.first_at, c.last_at, c.created, c.updated, COALESCE(c.series, '') AS series, c.ep,
-               b.name AS bot_name, b.cover AS bot_cover, b.persona_id AS bot_persona, c.persona_id, p.name AS persona_name, p.label AS persona_label, p.group_id AS persona_group, p.image AS persona_image,
+               b.name AS bot_name, b.cover AS bot_cover, b.nsfw AS bot_nsfw, b.cover_safe AS bot_cover_safe, b.persona_id AS bot_persona, c.persona_id, p.name AS persona_name, p.label AS persona_label, p.group_id AS persona_group, p.image AS persona_image,
                (SELECT COUNT(*) FROM marks m WHERE m.chat_id=c.id) AS marks,
                (SELECT COUNT(*) FROM marks m WHERE m.chat_id=c.id AND m.image IS NOT NULL) AS pics
              FROM chats c JOIN bots b ON b.id=c.bot_id LEFT JOIN personas p ON p.id=c.persona_id"""
@@ -3764,9 +3777,19 @@ class Handler(BaseHTTPRequestHandler):
                 return self.auth_put(d)
             if p and len(p) == 2 and p[0] == "bots" and p[1].isdigit():
                 bid = int(p[1])
-                b = db.q("SELECT cover FROM bots WHERE id=?", (bid,))
+                b = db.q("SELECT cover, cover_safe FROM bots WHERE id=?", (bid,))
                 if not b:
                     return self.send(404, {"error": "봇이 없어요"})
+                if d.get("swap_covers"):  # 평소 표지 ⇄ 건전 표지 (그 뒤에 오는 cover · cover_safe는 바뀐 자리 기준)
+                    db.x("UPDATE bots SET cover=cover_safe, cover_safe=cover WHERE id=?", (bid,))
+                    b = db.q("SELECT cover, cover_safe FROM bots WHERE id=?", (bid,))
+                gone = []
+                if "cover_safe" in d:  # 그림(data URL) 또는 빈 글 = 빼기
+                    db.x("UPDATE bots SET cover_safe=? WHERE id=?", (save_data_url(d["cover_safe"]) if d["cover_safe"] else None, bid))
+                    gone.append(b[0]["cover_safe"])
+                if d.get("cover") == "":  # 평소 표지 빼기
+                    db.x("UPDATE bots SET cover=NULL WHERE id=?", (bid,))
+                    gone.append(b[0]["cover"])
                 vals = clean(d, BOT_FIELDS)
                 if "inbox" not in d and isinstance(d.get("folders"), list) and d["folders"]:  # 폴더를 넣으면 정리 끝으로 봄
                     vals["inbox"] = 0
@@ -3778,7 +3801,9 @@ class Handler(BaseHTTPRequestHandler):
                     vals["updated"] = now()
                     db.x(f"UPDATE bots SET {', '.join(k + '=?' for k in vals)} WHERE id=?", (*vals.values(), bid))
                 if "cover" in vals and b[0]["cover"]:
-                    self.gc_intro(f"/m/{b[0]['cover']}")
+                    gone.append(b[0]["cover"])
+                if gone := [n for n in gone if n]:
+                    self.gc_intro("".join(f" /m/{n}" for n in gone))
                 if isinstance(d.get("folders"), list):
                     set_folders(bid, d["folders"])
                 if "upd_skip" in d or isinstance(d.get("folders"), list):
@@ -4377,7 +4402,7 @@ class Handler(BaseHTTPRequestHandler):
                 return self.send(404, {"error": "없음"})
             id = int(p[1])
             if p[0] == "bots":
-                b = db.q("SELECT cover, intro_html || COALESCE(basic, '') AS intro_html FROM bots WHERE id=?", (id,))
+                b = db.q("SELECT cover, cover_safe, intro_html || COALESCE(basic, '') AS intro_html FROM bots WHERE id=?", (id,))
                 if not b:
                     return self.send(404, {"error": "봇이 없어요"})
                 files = db.q("SELECT file, path FROM files WHERE bot_id=?", (id,))
@@ -4389,7 +4414,7 @@ class Handler(BaseHTTPRequestHandler):
                 for f in files:
                     drop_file(f)
                 drop_home(id)
-                self.gc_intro(b[0]["intro_html"] + intros + "".join(f" /m/{n}" for n in [b[0]["cover"], *imgs] if n))
+                self.gc_intro(b[0]["intro_html"] + intros + "".join(f" /m/{n}" for n in [b[0]["cover"], b[0]["cover_safe"], *imgs] if n))
                 return self.send(200, {"ok": True})
             if p[0] == "files":
                 f = db.q("SELECT file, path, bot_id, current FROM files WHERE id=?", (id,))
