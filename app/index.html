@@ -3107,9 +3107,11 @@ function editBot() {
         <label class="field">이름<input class="inp" id="eName" value="${h(B.name)}"></label>
         <label class="field">만든 사람<input class="inp" id="eWho" value="${h(B.creator)}"></label>
       </div>
+      <div style="display:flex;flex-direction:column;gap:6px">
+        <button type="button" class="tog" id="eNsfw" aria-pressed="${nsfw}" style="align-self:flex-start"><i></i>평소 표지가 NSFW예요</button>
+        <p class="hint" style="margin:0">설정의 <b>NSFW 표지 가리기</b>를 켜면 위쪽에 레버가 생겨요. 레버를 <b>건전</b> 쪽으로 두면 건전 표지로 보여요(없으면 흐리게).</p>
+      </div>
       <div class="cvs" id="eCvs"></div>
-      <button type="button" class="tog" id="eNsfw" aria-pressed="${nsfw}" style="align-self:flex-start"><i></i>평소 표지가 NSFW예요</button>
-      <p class="hint" style="margin:-10px 0 0">설정의 <b>NSFW 표지 가리기</b>를 켜면 위쪽에 레버가 생겨요. 레버를 <b>건전</b> 쪽으로 두면 건전 표지로 보여요(없으면 흐리게).</p>
     </div>
     <footer><span class="note"></span><button class="btn" data-close>취소</button><button class="btn pri" data-ok>저장</button></footer>`, 'narrow');
   const slotHtml = (k, title, s) => `<div class="slot"><b>${title}</b>
