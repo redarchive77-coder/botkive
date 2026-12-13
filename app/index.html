@@ -1810,8 +1810,10 @@ async function readCard(file) {
   }
   if (!j) return {name: file.name.replace(/\.[^.]+$/, ''), creator: '', info: {}, cover: cov ? await shrink(cov, 900).catch(() => null) : null};
   const d = j.data || j;
-  // 모듈을 charx로 내보낸 파일: card.json은 껍데기(인사말 없음) + module.risum
-  const module = /\.module\.charx$/i.test(file.name) || (extra.hasModule && !d.first_mes && !(d.alternate_greetings || []).length);
+  // 모듈을 charx로 내보낸 파일: card.json은 껍데기(인사말·설명 없음, 버전 칸이 글자 "undefined") + module.risum
+  // 인사말 없이 배경·트리거로 시작하는 진짜 카드도 있어서(module.risum 포함) 인사말만으로는 판단하지 않음
+  const shell = d.character_version === 'undefined' || (!d.description && !d.personality && !d.scenario);
+  const module = /\.module\.charx$/i.test(file.name) || (extra.hasModule && !d.first_mes && !(d.alternate_greetings || []).length && shell);
   return {name: String(d.name || file.name.replace(/\.[^.]+$/, '')), creator: String(d.creator || ''), info: cardInfo(j, extra), module,
           cover: cov ? await shrink(cov, 900).catch(() => null) : null};
 }
