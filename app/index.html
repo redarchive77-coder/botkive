@@ -169,7 +169,7 @@ button{cursor:pointer}
 .nslv[aria-checked=true] i{background:#2E9E6B}.nslv[aria-checked=true] i::after{left:14px}
 .nslv span:first-child{color:var(--ink)}.nslv[aria-checked=true] span:first-child{color:var(--ink3)}.nslv[aria-checked=true] span:last-child{color:var(--ink)}
 .sidelv{padding:0 10px 10px;margin-top:-8px}
-.nslv span{white-space:nowrap}
+.nslv span{white-space:nowrap;display:inline-flex}
 .topbar .logo{white-space:nowrap}
 .topbar .nslv{gap:5px;padding:0 7px}.topbar .nslv span{display:none}
 .topbar .nslv[aria-checked=false] span:first-child,.topbar .nslv[aria-checked=true] span:last-child{display:inline}
@@ -177,7 +177,6 @@ button{cursor:pointer}
 /* NSFW 표지 가리기: 건전 표지가 없으면 흐리게 */
 img.nsb{filter:blur(14px) saturate(.6);clip-path:inset(0 round 9px)}
 .cv img.nsb{transform:scale(1.12)}
-.cv .nsl{position:absolute;left:8px;bottom:8px;font-size:11px;font-weight:700;letter-spacing:.04em;padding:3px 8px;border-radius:99px;background:rgba(0,0,0,.55);color:#fff}
 .mc-bg.nsb,.bgblur.nsb{filter:blur(70px) saturate(.5)}
 .cvs{display:flex;gap:14px;flex-wrap:wrap}
 .cvs .slot{display:flex;flex-direction:column;gap:8px;width:150px}
@@ -967,6 +966,8 @@ const KIND_EXT = {card: 'CARD', module: 'RISUM', preset: 'RISUP', lore: 'LORE', 
 const ICON = {
   bell: '<path d="M6 16V11a6 6 0 0 1 12 0v5l1.5 2h-15z"/><path d="M10 20.5a2 2 0 0 0 4 0"/>',
   home: '<path d="M4 11l8-7 8 7v9h-5v-6H9v6H4z"/>',
+  eye: '<path d="M2.5 12S6 5.5 12 5.5 21.5 12 21.5 12 18 18.5 12 18.5 2.5 12 2.5 12z"/><circle cx="12" cy="12" r="3"/>',
+  eyeoff: '<path d="M4 4l16 16"/><path d="M9.9 5.8A9.6 9.6 0 0 1 12 5.5c6 0 9.5 6.5 9.5 6.5a16 16 0 0 1-2.6 3.4M14.1 18.2a9.6 9.6 0 0 1-2.1.3C6 18.5 2.5 12 2.5 12a16 16 0 0 1 2.6-3.4"/><path d="M9.9 9.9a3 3 0 0 0 4.2 4.2"/>',
   all: '<path d="M4 5h4v14H4zM10 5h4v14h-4zM16.5 5.5l3.5.9-3 12.6-3.5-.9z"/>',
   gsm: '<path d="M4 4h7v7H4zM13 4h7v7h-7zM4 13h7v7H4zM13 13h7v7h-7z"/>',
   info: '<circle cx="12" cy="12" r="9"/><path d="M12 11v6M12 7.5v.5"/>',
@@ -1056,7 +1057,7 @@ const lsGet = k => { try { return localStorage.getItem(k); } catch (e) { return 
 const lsSet = (k, v) => { try { localStorage.setItem(k, v); } catch (e) {} };
 const leverOn = () => lsGet('bs-nsfwlever') === '1';
 function nsfwHide() { return leverOn() && lsGet('bs-nsfwhide') === '1'; }
-const lever = () => leverOn() ? `<button type="button" class="nslv" role="switch" aria-checked="${nsfwHide()}" aria-label="표지 레버: ${nsfwHide() ? '건전 표지' : 'NSFW 표지'}" title="표지 바꾸기 (NSFW ⇄ 건전)"><span>NSFW</span><i></i><span>건전</span></button>` : '';
+const lever = () => leverOn() ? `<button type="button" class="nslv" role="switch" aria-checked="${nsfwHide()}" aria-label="표지 가리기 ${nsfwHide() ? '켬' : '끔'}" title="${nsfwHide() ? '표지 가리는 중 — 누르면 원래 표지' : '원래 표지 — 누르면 가리기'}"><span>${ic('eye', 14)}</span><i></i><span>${ic('eyeoff', 14)}</span></button>` : '';
 function drawLevers() { $$('[data-lever]').forEach(el => { el.innerHTML = lever(); }); }
 document.addEventListener('click', e => {
   if (!e.target.closest('.nslv')) return;
@@ -1072,7 +1073,7 @@ function coverOf(b) {  // → {src, blur} | null  (채팅 목록 줄은 bot_cove
 const covImg = (o, more = '') => `<img src="/m/${h(o.src)}" alt=""${o.blur ? ' class="nsb"' : ''} ${more}>`;
 function cover(b, cls = '') {
   const o = coverOf(b);
-  const inner = o ? covImg(o, 'loading="lazy"') + (o.blur ? '<span class="nsl">NSFW</span>' : '') : b.itype ? `<span class="ph pi">${ic(itIcon(b.itype), 48, 1.4)}</span>` : `<span class="ph">${h([...(b.name || '?')][0])}</span>`;
+  const inner = o ? covImg(o, 'loading="lazy"') : b.itype ? `<span class="ph pi">${ic(itIcon(b.itype), 48, 1.4)}</span>` : `<span class="ph">${h([...(b.name || '?')][0])}</span>`;
   return `<div class="cv ${cls}" style="background:${tint(b.id || 0)}">${inner}`;
 }
 function folderChips(ids) {
@@ -1143,7 +1144,6 @@ function renderSide() {
   $('#side').innerHTML = `
     <a class="logo" href="#/" aria-label="봇카이브 홈"><svg class="lgi" viewBox="0 0 64 64" aria-hidden="true"><rect class="l0" width="64" height="64" rx="16"/><rect class="ls" x="7" y="49" width="50" height="7" rx="3.5"/><rect class="l1" x="9" y="12" width="19" height="37" rx="5"/><circle class="le" cx="14.2" cy="23" r="3"/><circle class="le" cx="22.2" cy="23" r="3"/><rect class="l2" x="30" y="19" width="13" height="30" rx="4.5"/><rect class="l3" x="45" y="13" width="12" height="36" rx="4.5" transform="rotate(11 51 49)"/></svg><span class="lw"><b>봇</b>카이브<i>.</i></span></a>
     <div class="sidelv" data-lever>${lever()}</div>
-    <a class="nav" href="#/"${cur('/')}>${ic('home')}홈</a>
     <a class="nav" href="#/all"${cur('/all')}>${ic('all')}서재 전체<span class="n">${st.bots}</span></a>
     ${st.inbox ? `<a class="nav" href="#/inbox"${cur('/inbox')}>${ic('inbox')}정리 전<span class="n acc">${st.inbox}</span></a>` : ''}
     <a class="nav" href="#/chats"${cur('/chats')}>${ic('chat')}채팅 로그<span class="n">${st.chats}</span></a>
@@ -1176,7 +1176,7 @@ function settingsDialog() {
     <div class="bd"><div class="sets">
       <p class="legend">보기</p>
       ${row('theme', 'palette', '테마·글꼴', '이 기기에만 저장돼요', `${h(themeName())} · ${h(fontName)}`)}
-      <button type="button" class="setr" role="switch" aria-checked="${leverOn()}" data-sw="nsfw">${ic('lock', 20)}<span class="tx"><b>NSFW 표지 가리기</b><small>켜면 위쪽에 NSFW ⇄ 건전 레버가 생겨요. 건전 쪽이면 NSFW로 표시한 봇이 건전 표지로(없으면 흐리게) · 이 기기에만 저장돼요</small></span><span class="v"><i class="swt"></i></span></button>
+      <button type="button" class="setr" role="switch" aria-checked="${leverOn()}" data-sw="nsfw">${ic('lock', 20)}<span class="tx"><b>NSFW 표지 가리기</b><small>켜면 위쪽에 눈 모양 작은 레버가 생겨요. 가림(눈 감은) 쪽이면 NSFW로 표시한 봇이 건전 표지로(없으면 흐리게) · 이 기기에만 저장돼요</small></span><span class="v"><i class="swt"></i></span></button>
       <button type="button" class="setr" role="switch" aria-checked="${introBadge()}" data-sw="ibadge">${ic('info', 20)}<span class="tx"><b>소개글 있음·없음 표시</b><small>서재 카드 왼쪽 위 · 이 기기에만 저장돼요</small></span><span class="v"><i class="swt"></i></span></button>
       <p class="legend">업데이트 알림</p>
       <button type="button" class="setr" role="switch" aria-checked="${!!st.upd_on}" data-sw="upd">${ic('bell', 20)}<span class="tx"><b>업데이트 알림</b><small>랠름·프로톤 폴더 링크를 하루 한 번 확인해서 '업데이트?'로 알려 줘요</small></span><span class="v"><i class="swt"></i></span></button>
@@ -1201,7 +1201,7 @@ function settingsDialog() {
     lsSet('bs-nsfwlever', on ? '1' : '0');
     e.currentTarget.setAttribute('aria-checked', on);
     drawLevers(); route();  // 레버를 바로 보이고 · 보고 있던 화면을 다시 그림
-    toast(on ? '위쪽에 NSFW ⇄ 건전 레버를 놓았어요 — 봇마다 표시는 "이름·표지 고치기"에서' : '레버를 치웠어요 — 표지는 그대로 보여요');
+    toast(on ? '위쪽에 표지 가리기 레버를 놓았어요 — 봇마다 표시는 "이름·표지 고치기"에서' : '레버를 치웠어요 — 표지는 그대로 보여요');
   };
   $('[data-sw=ibadge]', m).onclick = e => {
     const on = !introBadge();
@@ -3110,7 +3110,7 @@ function editBot() {
       </div>
       <div style="display:flex;flex-direction:column;gap:6px">
         <button type="button" class="tog" id="eNsfw" aria-pressed="${nsfw}" style="align-self:flex-start"><i></i>평소 표지가 NSFW예요</button>
-        <p class="hint" style="margin:0">설정의 <b>NSFW 표지 가리기</b>를 켜면 위쪽에 레버가 생겨요. 레버를 <b>건전</b> 쪽으로 두면 건전 표지로 보여요(없으면 흐리게).</p>
+        <p class="hint" style="margin:0">설정의 <b>NSFW 표지 가리기</b>를 켜면 위쪽에 레버가 생겨요. 레버를 <b>가림</b>(눈 감은) 쪽으로 두면 건전 표지로 보여요(없으면 흐리게).</p>
       </div>
       <div class="cvs" id="eCvs"></div>
     </div>
